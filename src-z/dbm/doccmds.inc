@@ -17,17 +17,23 @@ DM_CMD_STAT_M	.equ	10000000b
 ; These are sent from the DM to the DOC when the DM initializes, a breakpoint is
 ; hit, and in response to commands sent from the DOC.
 ;
-DM_IS_SBC_M	.equ	00000001b	; added to status if running as SBC
+TGT_IS_SBC_M	.equ	00000001b	; added to status if running Target is SBC
+TGT_INTRPTD_M	.equ	00000010b	; added to status if ATTN interrupted Target Mode
+BRKSPEC_BAD_M	.equ	00000100b	; added to status if Break Spec isn't valid
+;
 DMINITOK	.equ	080h		; DM has finished initialization
-DMOPDONE	.equ	082h		; DOC requested operation complete
-DMOKCMDRD	.equ	084h		; OK, reading command
-DMCMDUK		.equ	088h		; Requested Command Unknown
-DMSSDONE	.equ	08Ah		; Single-Step done
-DMBRKHIT	.equ	08Ch		; Breakpoint hit
-DMTGTGO		.equ	08Eh		; DM transitioning to Target Mode
+DMOKCMDRD	.equ	088h		; OK, reading command
+DMOPDONE	.equ	090h		; DOC requested operation complete
+DMSSDONE	.equ	0A0h		; Single-Step done
+DMBRKHIT	.equ	0A8h		; Breakpoint hit
+DMTGTGO		.equ	0B0h		; DM transitioning to Target Mode
 					; (so don't interrupt for a bit)
-DMTESTDONE	.equ	0B0h		; Auto Test Done
-DMRSTEXEC	.equ	0BEh		; DM executed a RST instruction (ERROR)
+DMTESTSTRT	.equ	0E0h		; Auto Test Started
+DMTESTDONE	.equ	0E8h		; Auto Test Done
+DMTESTERR	.equ	0F0h		; Auto Test Finished with Error
+;
+DMCMDUK		.equ	0F8h		; Requested Command Unknown
+DMRSTEXEC	.equ	0FEh		; DM executed a RST instruction (ERROR)
 
 ; ==============
 ; DOC Commands for the DM.
@@ -88,6 +94,26 @@ DCDBGRMP	.equ	083h
 ; Additional BYTES: # depends on test
 ;
 DCATEST		.equ	084h
+
+; --------------
+; Get Error Info of the AUTO-TEST just completed.
+; 
+; DM Sends to the data register:
+; 4 BYTES: ADDR_L,ADDR_H,EXP,READ
+;
+DCATERR		.equ	085h
+
+; --------------
+; SET Breakpoints Specification.
+; 
+; This command completely specifies the breakpoints using the
+; breakpoint spec structure
+;
+; DM Reads from the data register:
+; 27 BYTES: 4:VBLK, 2:Break-Ctrl, 3:Data+DC+Use, 2:B1OP+BnOP, 4x4:Brk-Addr 
+;
+DCPBRKSPEC	.equ	086h
+DCPBRKSPEC_DL	.equ	27
 
 ; --------------
 ; GET the complete set of registers (a different command can be used to just
@@ -182,23 +208,23 @@ DCGREG		.equ	090h		; 10..1F
 DCPREG		.equ	0A0h		; 20..2F
 
 ;
-; Register mask values for the low 4-bits for DCGREG and DCPREG
-DCRFP_M		.equ	00h
-DCRAP_M		.equ	01h
-DCRCP_M		.equ	02h
-DCRBP_M		.equ	03h
-DCREP_M		.equ	04h
-DCRDP_M		.equ	05h
-DCRLP_M		.equ	06h
-DCRHP_M		.equ	07h
-DCRF_M		.equ	08h
-DCRA_M		.equ	09h
-DCRC_M		.equ	0Ah
-DCRB_M		.equ	0Bh
-DCRE_M		.equ	0Ch
-DCRD_M		.equ	0Dh
-DCRL_M		.equ	0Eh
-DCRH_M		.equ	0Fh
+; Register number values for the low 4-bits for DCGREG and DCPREG
+DCRFP_N		.equ	00h
+DCRAP_N		.equ	01h
+DCRCP_N		.equ	02h
+DCRBP_N		.equ	03h
+DCREP_N		.equ	04h
+DCRDP_N		.equ	05h
+DCRLP_N		.equ	06h
+DCRHP_N		.equ	07h
+DCRF_N		.equ	08h
+DCRA_N		.equ	09h
+DCRC_N		.equ	0Ah
+DCRB_N		.equ	0Bh
+DCRE_N		.equ	0Ch
+DCRD_N		.equ	0Dh
+DCRL_N		.equ	0Eh
+DCRH_N		.equ	0Fh
 
 ; --------------
 ; GET a 16-bit register. The register is encoded in the lower 2 bits
@@ -224,6 +250,13 @@ DCGRP		.equ	0B0h		; 30..33
 ; 2 BYTES (L/H)
 ;
 DCPRP		.equ	0B4h		; 34..37
+
+;
+; Register number values for the low 2-bits for DCGRP and DCPRP
+DCRSP_N		.equ	00h
+DCRPC_N		.equ	01h
+DCRIX_N		.equ	02h
+DCRIY_N		.equ	03h
 
 ; --------------
 ; GET a region of memory (up to 256 bytes).
@@ -293,76 +326,4 @@ DCSTEP		.equ	0BEh
 ; Same as DCGREGALL
 ;
 DCSTEPWREG	.equ	0BFh
-
-
-; --------------
-; SET Breakpoint parameters.
-; The ZID's 'primary' breakpoint supports address, data+mask, operation.
-; 
-; This command completely specifies the breakpoint.
-; This command includes a bit to indicate if the break should be enabled or
-; disabled. There is also a separate command to just enable/disable breakpoints.
-;
-; Specifying Break-1 requires:
-; OPERATION (one of): IF,MW,MR,AM,PW,PR,AP (3-bits)
-; ENABLE: TRUE/FALSE (1-bit)
-; USE-ADDRESS: TRUE/FALSE (1-bit)
-; ADDRESS: LOW/HIGH
-; DATA: BYTE
-; MASK (DATA DON'T CARE BITS): BYTE (bits: 1 is don't care)
-;
-; DM Reads from the data register:
-; 5 BYTES: UA[4]|EN[3]|OP[2..0], ADDR(L/H), DATA, MASK
-;
-DCPBRKS1	.equ	0C1h
-
-DCBRKOP_IF	.equ	01h		; Instruction Fetch
-DCBRKOP_MW	.equ	02h		; Memory Write
-DCBRKOP_MR	.equ	03h		; Memory Read
-DCBRKOP_AM	.equ	04h		; Any Memory Operation (except Refresh)
-DCBRKOP_PW	.equ	05h		; Port (I/O) Write
-DCBRKOP_PR	.equ	06h		; Port (I/O) Read
-DCBRKOP_AP	.equ	07h		; Any Port (I/O) Operation
-;
-DCBRKEN_M	.equ	00001000b	; Enable/Disable (bit mask)
-;
-DCBRKUA_M	.equ	00010000b	; Use Address (bit mask)
-
-; --------------
-; SET Break-2..n address.
-; The ZID's 'secondary' breakpoints support address, and a shared operation.
-; 
-; This range of commands specifies the breakpoint address 2..N.
-; It is possible to use the second breakpoint operation without any addresses.
-; To do that, only the `DCBRK2OP` command needs to be used, and the
-; `USE ADDRESS` bit cleared.
-;
-; The Command Code indicates the Break Number to set the address for:
-; 	82: Break-2
-;	83: Break-3
-;	...
-;	8E: Break-14 (the maximum supported)
-;
-; DM Reads from the data register:
-; 2 BYTES: ADDR(L/H)
-;
-DCPBRK2NA	.equ	0C2h		; 42..4E Break-2..Break-14
-
-; --------------
-; SET Break-2..n operation.
-; The ZID's 'secondary' breakpoints support address, and a shared operation.
-; 
-; This sets the operation, enable/disable, and use-address for all the
-; secondary breakpoints.
-;
-; OPERATION (one of): IF,MW,MR,AM,PW,PR,AP (3-bits)
-; ENABLE: TRUE/FALSE (1-bit)
-; USE-ADDRESS: TRUE/FALSE (1-bit)
-; (same value and bits as for the `DCGBRKS1` command)
-;
-; DM Reads from the data register:
-; 1 BYTE: UA[4]|EN[3]|OP[2..0]
-;
-DCPBRK2NO	.equ	0CFh
-
 

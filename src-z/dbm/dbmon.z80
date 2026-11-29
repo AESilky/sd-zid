@@ -24,15 +24,14 @@ BOOT		.sect	W
 ;
 ; After board initialization is complete, the Debug Monitor does not use the alternate
 ; register set and doesn't disable or enable interrupts or change the interrupt mode
-; (as regular interrupts are not used in debug mode). Therefore, when the user changes
-; those registers, enables or disables interrupts, or changes the interrupt mode, those
-; changes are immediately applied. This speeds up single-step operations and going into
-; target mode.
+; (as regular interrupts are not used in debug mode). Therefore, when the user enables
+; or disables interrupts, or changes the interrupt mode, those changes are immediately
+; applied.
 ;
 ; The contents of RAM are subject to being overwritten if the target is the SBC, as it may
 ; map in the region of RAM the ZID uses and modify it. Therefore, the section of RAM that
-; stores the breakpoint information is check-summed. If it is found to be incorrect the
-; breakpoint information is requested from the DOC to restore it.
+; stores flags and the breakpoint information is check-summed. If it is found to be
+; incorrect the breakpoint information is requested from the DOC to restore it.
 ;
 ; ===========================
 
@@ -80,10 +79,12 @@ nmivec:		.org	boot+66h
 		in	a,(BRDCTRL)		; Read board control to
 		res	ZNMI_EN_B,a		;   disable NMI
 		out	(BRDCTRL),a
+		ld	hl,dc_stat_bits		; Getting NMI means we weren't in Target Mode
+		res	sf_tgtintrpt,(hl)	;   reset the status bit
 		ld	sp,dbmstk		; Set the Debug Monitor Stack
 		ld	hl,rdyforcmd		; Push the address for
 		push	hl			;   handling the command
-		retn				; RETURN-from-NMI (this restores the IE state
+		retn				; RETURN-from-NMI (this restores the IE state)
 
 	.stitle	"RESTART Handlers"
 		.align	4
@@ -134,7 +135,11 @@ bahdlr:		.equ	$
 		ld	(tempsp),sp
 		ld	sp,tempsp
 		push	af			; we can now use AF and SP
-dbzent:		in	a,(SPRSTINFO)		; read the PC-b0 and status. this will allow us to see if the
+dbzent:		in	a,(SR_PC_L)		; read the PC (low) from the CPLD, as it gets corrupted by
+		ld	(brk_pc_l),a		; reads from the Special-Reset port
+		in	a,(SR_PC_H)		;  (high)
+		ld	(brk_pc_h),a
+		in	a,(SPRSTINFO)		; read the BRK/SS/ATTN status. this will allow us to see if the
 		ld	(brk_pc_inf),a		; reset is from a BRK/SS or ATTN, or if it is a full reset.
 		bit	ZNMI_EN_B,a		; When we initialize and the DOC is ready we set the NMI Enable bit...
 		jp	z,doinit		;  so, if not set do full initialization (treat as Hard Reset)
@@ -158,8 +163,8 @@ dbzent:		in	a,(SPRSTINFO)		; read the PC-b0 and status. this will allow us to se
 _ss:
 		ld	(sspflag),a		; SS flag to non-zero
 _brkattn:	; SS/BRK or Attention Common
-		in	a,(BRDCTRL)		; Clear the NMI
-		and	SBRK_EN_M|SYNCONLY_M|BRK2USED_M|BRK1USED_M	; Keep the control bits, clear NMI-EN & SS
+		in	a,(BRDCTRL)		; Clear the NMI and SS enable
+		and	SOFTBRK_EN_M|SYNCONLY_M|BRK2USED_M|BRK1USED_M	; Keep the control bits
 		out	(BRDCTRL),a
 		; Save the rest of the registers
 		ld	sp,rpushiy_		; Target SP already in 'tempsp' and af pushed on tempsp
@@ -182,66 +187,27 @@ _brkattn:	; SS/BRK or Attention Common
 		; get the IV and IE state
 		ld	a,i
 		push	af		; this saves i and p/v which indicates Ints Enabled/Disabled
-		; we have the state of IFF2, disable ints (we don't use them)
-		di
+		di			; disable interrupts - correct state for the GO operation
 		;
-		; Read in and build up the saved PC
+		; Get the saved AF, SP, and PC
+		;
+		ld	de,(brk_pc)	; get the saved SPRST PC
+		ld	sp,tempaf	; get the target 'sp' and 'af' saved initially
+		pop	bc		; 'AF' into BC
+		pop	hl		; 'SP' into HL
+		; See if we came in via the RST8 (ZED/SELF) debugging
 		ld	a,(zflag)
 		bit	zf_dbzed,a
-		;jr	z,sr1		; Special Reset => (not RST8 (ZED/SELF) debugging)
+		jr	z,sr1		; Special Reset => (not RST8 (ZED/SELF) debugging)
 		;
 		; Debugging using RST8 rather than SPRST (to allow ZED to be used)
 		;
 		res	zf_dbzed,a	; clear the DB-ZED flag for next BRK/ATTN
 		ld	(zflag),a
-		in	a,(SR_PC_H)
-		ld	d,a
-		in	a,(SR_PC_L)
-		ld	e,a
-		ld	sp,tempaf	; get the target 'sp' and 'af' saved initially
-		pop	bc		; 'AF' into BC
-		ld	sp,dbmstk	; set our stack (for the calls below)
-		; Since the forced RST8 instruction was executed, the pushed PC is actually 1 too much
-		dec	de		; Now DE has the correct PC
-		ld	hl,(tempaf)
-		inc	hl
-		inc	hl		; Now HL has correct SP
+		inc	hl		; Adjust SP value to account for push due to RST8
+		inc	hl		; HL now has correct SP
 		ld	(tempsp),hl	; save for resuming
-		; registers now match what SPRST builds up below: PC in DE, SP in HL, AF in BC
-		jr	sr2		;  so bypass the PC read & build steps
-		;	
-sr1:		; bit-15 was read to get the break status, get it back and build up the rest
-		; NOTE: The CPLD provides the saved PC via two port reads 'SR_PC_H' (06h) 'SR_PC_L' (05h)
-		xor	a
-		ld	d,a
-		ld	e,a
-		ld	a,(brk_pc_inf)
-		; do the upper byte
-		ld	b,8
-pcrd1:		and	00000001b
-		sla	d
-		or	d
-		ld	d,a
-		in	a,(SPRSTINFO)	; each read reads 1 bit from 14 to 0 (15 was read at reset)
-		djnz	pcrd1
-		; do the lower byte
-		ld	b,8
-pcrd2:		and	00000001b
-		sla	e
-		or	e
-		ld	e,a
-		in	a,(SPRSTINFO)
-		djnz	pcrd2
-		; DE now contains the PC saved by the Special Reset
-		ld	sp,tempaf	; get the target 'sp' and 'af' saved initially
-		pop	bc		; 'af' into bc
-		pop	hl		; 'sp'
-		;
-		; Read the saved PC from the CPLD to see if they match (just for debugging)
-		in	a,(SR_PC_H)
-		in	a,(SR_PC_L)
-		;
-sr2:		; target: PC in DE, SP in HL, AF in BC
+sr1:		; target: PC in DE, SP in HL, AF in BC
 		ld	sp,regsav2
 		push	iy		; do IY and IX now, so the 2-byte registers are together
 		push	ix
@@ -249,8 +215,18 @@ sr2:		; target: PC in DE, SP in HL, AF in BC
 		push	hl		; SP
 		push	bc		; AF
 		; All target registers and the Ints-Enabled state saved 
-		ld	sp,dbmstk	; Set the Debug Monitor Stack
+		ld	sp,dbmstk	; Set the Debug Monitor Stack to allow subroutine calls
 		;
+		; Since we've come from Target Mode, the Break-Spec could be corrupted.
+		;  Run a validate on it and set the status bit.
+		;
+		ld	ix,brkspec_vblk
+		call	vblk_verify
+		ld	hl,dc_stat_bits
+		res	sf_brkspc_bad,(hl)
+		jr	z,sr_bsa
+		set	sf_brkspc_bad,(hl)
+sr_bsa:		;
 		; Was this SPRST from a breakpoint, single-step, or ATTN
 		;
 		ld	a,(brk_pc_inf)
@@ -268,8 +244,13 @@ sr2:		; target: PC in DE, SP in HL, AF in BC
 		; Odd... not SS??? Just fall through to saying we are ready and reading a command.
 srattn:		;
 		; ATTN...
+		ld	hl,dc_stat_bits
+		ld	a,(brk_pc_inf)
+		res	sf_tgtintrpt,(hl)
+		bit	TGTMA_ATTN_B,a
+		jp	z,rdyforcmd
+		set	sf_tgtintrpt,(hl)
 		jp	rdyforcmd
-
 
 
 	.stitle	"DOC (Debug Operations Controller) Interaction"
@@ -287,7 +268,7 @@ doc_opdone:	ld	a,DMOPDONE
 ;; @Return
 ;;	NO - This goes IDLE waiting for wake-up by DOC
 ;;
-doc_statsend:	ld	hl,is_sbc
+doc_statsend:	ld	hl,dc_stat_bits
 		or	(hl)
 		out	(RPMCTRL),a
 go_idle:	ld	sp,dbmstk
@@ -299,6 +280,7 @@ attn_clr_chk:	in	a,(SPRSTINFO)
 		set	ZNMI_EN_B,a	; Now we can allow NMI
 		out	(BRDCTRL),a
 idle:		halt			; Wait for the DOC to ask us to do something
+		nop
 
 		.align	4
 		; We are already in Debug Mode so no need to do any register saving.
@@ -307,7 +289,7 @@ rdyforcmd:	ld	a,DMOKCMDRD	; Tell DOC we're ready for a command
 		jr	doc_cmdrd
 
 		.align	4
-doc_cmdrd:	ld	hl,is_sbc
+doc_cmdrd:	ld	hl,dc_stat_bits
 		or	(hl)
 		out	(RPMCTRL),a	; on ATTN this returns quickly. DMBRKHIT takes longer due to waking DOC up.
 		in	a,(RPMCTRL)
@@ -398,26 +380,13 @@ doc_sdata:	.equ	$
 doccmdprc:	; ZZZ - When we process more commands, maybe use a jump table?
 		;	In the grand scheme of things, this doesn't take a lot
 		;	of time or memory, and it's easy to understand and debug.
-		cp	DCNOP
-		jp	z,do_nop
 		;
-		cp	DCGM
-		jp	z,do_gmem
-		;
-		cp	DCGP
-		jp	z,do_gport
+		;  For what it's worth, it is slightly more efficient to put
+		;  commands that are executed often or that should be more performant
+		;  closer to the beginning.
 		;
 		cp	DCGREGALL
 		jp	z,do_gregall
-		;
-		cp	DCPM
-		jp	z,do_pmem
-		;
-		cp	DCPP
-		jp	z,do_pport
-		;
-		cp	DCPREGALL
-		jp	z,do_pregall
 		;
 		cp	DCGO
 		jp	z,do_go
@@ -431,6 +400,24 @@ doccmdprc:	; ZZZ - When we process more commands, maybe use a jump table?
 		cp	DCSTEPWREG
 		jp	z,do_stepwreg
 		;
+		cp	DCPBRKSPEC
+		jp	z,do_pbrkspec
+		;
+		cp	DCGM
+		jp	z,do_gmem
+		;
+		cp	DCGP
+		jp	z,do_gport
+		;
+		cp	DCPM
+		jp	z,do_pmem
+		;
+		cp	DCPP
+		jp	z,do_pport
+		;
+		cp	DCPREGALL
+		jp	z,do_pregall
+		;
 		cp	DCVER
 		jp	z,do_ver
 		;
@@ -439,6 +426,9 @@ doccmdprc:	; ZZZ - When we process more commands, maybe use a jump table?
 		;
 		cp	DCDBGRMP
 		jp	z,use_zid_mp
+		;
+		cp	DCNOP
+		jp	z,do_nop
 		;
 		;
 		; Command unknown (or not yet supported)
@@ -536,6 +526,23 @@ do_gregall:	; Send all the registers to DOC
 		jp	doc_opdone
 
 		.align	2
+do_pbrkspec:	; Receive the full breakpoint spec from the DOC
+		ld	hl,brkspec_vblk
+		ld	b,DCPBRKSPEC_DL
+		ld	c,RPMDATA
+		inir
+		ld	ix,brkspec_vblk
+		call	vblk_verify
+		ld	hl,dc_stat_bits
+		jr	z,.p_brkspec
+		set	sf_brkspc_bad,(hl)
+		jp	doc_opdone
+.p_brkspec:	;
+		res	sf_brkspc_bad,(hl)
+		call	brk_config
+		jp	doc_opdone
+
+		.align	2
 do_pregall:	; Receive all the registers from the DOC
 		ld	hl,regied
 		ld	b,ZREGBYTES
@@ -620,6 +627,11 @@ tgthop:		; put the JP instruction in ram for the Target HOP, SKIP, JUMP
 		ld	(sspflag),a	; clear SS performed flag
 		ld	sp,(regpc)	; Get Target PC and put
 		ld	(tgtjump),sp	; into ram at the JP instruction
+		;
+		; Turn on our NMI_EN so we know we have initialized
+		in	a,(BRDCTRL)		; Read board control to
+		set	ZNMI_EN_B,a		;   enable NMI
+		out	(BRDCTRL),a
 		;
 		; restore the target registers...
 		; Note: IV, and alternates are always valid
@@ -839,7 +851,125 @@ _tinbyte:	ld	sp,dbmstk
 		jp	go_idle
 
 
-		.align	4
+		.align	5
+	.stitle	"Breakpoint Initialization"
+;; =============
+;; Breakpoint Initialization in the CPLDs.
+;;
+;; Takes the Breaks Spec in RAM and sets up the CPLDs.
+;;
+;; @uses
+;;	A,E,IX
+;;
+;; @return
+;;	Nothing
+;;
+brk_config:	ld	ix,brkspec_vblk		; point to base of Breaks Spec VBlock
+		xor	a
+		ld	e,a			; accumulate break control bits in E
+		or	(ix+i_brk_sync)		;  SYNC ONLY?
+		jr	z,.bc_01
+		set	SYNCONLY_B,e
+		xor	a
+.bc_01:		or	(ix+i_brk_soft)
+		jr	z,.bc_02
+		set	SOFTBRK_EN_B,e
+.bc_02:		ld	a,(ix+i_brk_den)	;  Use Data?
+		bit	0,a
+		jr	z,.bc_03
+		set	BRK1USED_B,e
+.bc_03:		bit	1,a
+		jr	z,.bc_04
+		set	BRK2USED_B,e
+.bc_04:		; E now contains the Break Control bits in the BRDCTRL
+		ld	a,e
+		out	(BRDCTRL),a		;  BRDCTRL also contains the NMI En, but it gets set later
+		;
+		; Configure the Data
+		;
+		ld	a,(ix+i_brk_data)
+		out	(BRKDATA),a
+		ld	a,(ix+i_brk_datax)
+		out	(BRKDATAX),a
+		;
+		; Break 1 & 2n Operation
+		;  (note: CPLD allows setting Address Don't Care, but we aren't supporting it in software)
+		;
+		ld	a,(ix+i_brkn_op)
+		sla	a			;  Shift-Left 4
+		sla	a
+		sla	a
+		sla	a
+		or	080h			;  set the 'Use Address' bit
+		; If Break 1 isn't enabled, leave the OP as 0 (disabled).
+		; The other Breaks are disabled by disabling the LOW ADDR if any of 2..4 are enabled.
+		bit	0,(ix+i_brk1_aen)
+		jr	z,.bc_05
+		or	(ix+i_brk1_op)
+		or	08h
+.bc_05:		; A has OP.
+		out	(BRKCTRL),a
+		;
+		; Break 1 ADDR
+		;
+		ld	b,(ix+i_brk1_aen+ibaen_addrh)
+		ld	a,(ix+i_brk1_aen+ibaen_addrl)
+		ld	c,BRKADDR1		;  need to use C for output to put B on the upper addr
+		out	(c),a
+		;
+		; Break 2 ADDR
+		;
+		ld	b,(ix+i_brk2_aen+ibaen_addrh)
+		ld	a,(ix+i_brk2_aen+ibaen_addrl)
+		inc	c
+		out	(c),a
+		;
+		; Break 3 ADDR
+		;
+		ld	b,(ix+i_brk3_aen+ibaen_addrh)
+		ld	a,(ix+i_brk3_aen+ibaen_addrl)
+		inc	c
+		out	(c),a
+		;
+		; Break 4 ADDR
+		;
+		ld	b,(ix+i_brk4_aen+ibaen_addrh)
+		ld	a,(ix+i_brk4_aen+ibaen_addrl)
+		inc	c
+		out	(c),a
+		;
+		; Address Enables (remember, Break 2..4 are disabled by not enabling LOW ADDR)
+		;
+		xor	a
+		bit	0,(ix+i_brk4_aen)
+		jr	z,.bc_en3
+		; BRK4 Enabled
+		or	(ix+i_brk4_aen+ibaen_ahlen)
+		sla	a
+		sla	a
+.bc_en3:	; BRK3 Enabled?
+		bit	0,(ix+i_brk3_aen)
+		jr	z,.bc_en2
+		or	(ix+i_brk3_aen+ibaen_ahlen)
+.bc_en2:	sla	a
+		sla	a
+		; BRK2 Enabled?
+		bit	0,(ix+i_brk2_aen)
+		jr	z,.bc_en1
+		or	(ix+i_brk2_aen+ibaen_ahlen)
+.bc_en1:	sla	a
+		sla	a
+		; BRK1 Enables (always used - Break 1 is disabled using the OP)
+		or	(ix+i_brk1_aen+ibaen_ahlen)
+		; Address enables now in A
+		out	(BRKADEN),a
+		;
+		; Breakpoints are now set up.
+		;
+		ret
+
+
+		.align	5
 	.stitle	"Initialization"
 ;; =============
 ;; Board and Debug Monitor Initialization.
@@ -878,10 +1008,11 @@ init2:		; fill ram with 0
 		; see if the target is the SBC (our same board)
 		in	a,(SPRSTINFO)
 		and	SBCMODE_M
-		ld	b,SBCMODE_B
-initsbcf:	srl	a		; move the SBC indicator into bit 0
-		djnz	initsbcf
-		ld	(is_sbc),a	; save it. it is added to our status when we send to DOC.
+		jr	z,initsbcf		; Z means it's not the SBC
+		ld	a,sf_issbc_m		;  start with SBC bit
+initsbcf:	; since we just initialized, the Break Spec isn't valid
+		or	sf_brkspc_m		; so set that bit		
+		ld	(dc_stat_bits),a	; save it. OR'ed to our status when we send to DOC.
 		;
 		; That's it (the CPLD takes care of most of the init)
 		;

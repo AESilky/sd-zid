@@ -18,7 +18,7 @@
 ;  Breakpoints
 BRKDATA		.equ	008h		; [WO] Break Data Value
 BRKDATAX	.equ	009h		; [WO] Break Data Don't-Care
-BRKCTRL		.equ	014h		; [WO] Break Control (BRK1=b0..3 BRK2=b4..7)
+BRKCTRL		.equ	018h		; [WO] Break Control (BRK1=b0..3 BRK2=b4..7)
 ;   Breakpoint Control Values
 BRK_NONE	.equ	0		;  No Break
 BRK_IF		.equ	1		;  Instruction Fetch
@@ -55,8 +55,8 @@ BRK2USED_B	.equ	2		;  Break2n Use DATA+DON'T_CARE
 BRK2USED_M	.equ	00000010b	;  Mask for Break2n Use D&DC
 SYNCONLY_B	.equ	3		;  Only generate SYNC signal on Breakpoint match
 SYNCONLY_M	.equ	00001000b	;  Mask for SYNC Only
-SBRK_EN_B	.equ	4		;  Soft-Break (RST38) Enable
-SBRK_EN_M	.equ	00010000b	;  Mask for Soft-Break Enable
+SOFTBRK_EN_B	.equ	4		;  Soft-Break (RST38) Enable
+SOFTBRK_EN_M	.equ	00010000b	;  Mask for Soft-Break Enable
 SOP_B		.equ	5		;  Single Bus Operation (enable)
 SOP_M		.equ	00100000b	;  Mask for SOP
 SSTEP_B		.equ	6		;  Perform a Single-Step on Target-GO

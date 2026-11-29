@@ -48,32 +48,72 @@ tempaf:		.block	WORD
 tempsp:		.block	WORD
 asave:		.block	BYTE
 z80im:		.block	BYTE
-is_sbc:		.block	BYTE		; Flag indicating that the target is the SBC (same board)
-sspflag:		.block	BYTE	; Flag indicating a Single-Step was performed (non-zero)
-tflag:		.block	BYTE		; Target state/status bits (see .inc for bits)
+dc_stat_bits:	.block	BYTE		; Flag bits indicating: SBC, TgtMode Intrrpt, BrkSpec bad
+sspflag:	.block	BYTE		; Flag indicating a Single-Step was performed (non-zero)
 zflag:		.block	BYTE		; ZID state/status bits (see .inc for bits)
+;
+brk_pc:		.equ	$		; Full WORD location for the BRK PC
+brk_pc_l:	.block	BYTE		;  direct access to LOW byte
+brk_pc_h:	.block	BYTE		;  direct access to HIGH byte
 ;
 brk_pc_inf:	.block	BYTE		; Used to save the initial read from this port
 					; since each time the port is read it shifts
-					; to the next bit for the PC read.
+
 ;
-; Breakpoint Information
+; Config and Breakpoint Information Storage Block w/Validation ('Verified Block')
+; (Layout and validation documented in `storage.inc`)
 ;
-brkdata:	.block	BYTE		; Break-1 Data Value
-brkdatax:	.block	BYTE		; Break-1 Data Mask
-brk1cond:	.block	BYTE		; Break-1 Condition
+brkspec_vblk:	.equ	$
+vblk_magic:	.block	BYTE		; Magic Number (A5)
+vblk_len:	.block	BYTE		; Length of content
+vbus_f16:	.block	WORD		; Verified Block Fletcher-16 Sums
+;;
+;; Verified Block Content Follows - Fletcher16 Sum is WORD at end
+;;
+;; Breakpoint Information
+;; !!! Order is important - This matches the order sent from DOC !!!
+;;
+brksynconly:	.block	BYTE		; Sync Only (no break) BOOL
+brksoften:	.block	BYTE		; Break Soft (RST38) Enable BOOL
+;;;
+brkdata:	.block	BYTE		; Data Value
+brkdatax:	.block	BYTE		; Data Don't Care
+bdataen:	.block	BYTE		; Data Enables: xxxxxxN1
+;;;
+brk1op:		.block	BYTE		; Break-1 Operation
+brkNop:		.block	BYTE		; Break-2N Operation
+;;; 4x Address Specifications -
+;;; 	ENABLE
+;;;	ADDR LOW
+;;;	ADDR HIGH
+;;;	ADDR L/H ENABLE [xxxxxxhl]
+;;;	(4 bytes)
 brk1en:		.block	BYTE		; Break-1 enabled flag (separate from the condition)
-brkNcond:	.block	BYTE		; Break-2N Condition
-brkNen:		.block	BYTE		; Break-2N enabled flag (separate from the condition)
-brk2addr:	.block	WORD		; Break-2 Address
-brk2aen:	.block	BYTE		; Break-2 Address Enabled
-brk3addr:	.block	WORD		; Break-3 Address
-brk3aen:	.block	BYTE		; Break-3 Address Enabled
-brk4addr:	.block	WORD		; Break-4 Address
-brk4aen:	.block	BYTE		; Break-4 Address Enabled
-brksum:		.block	BYTE		; checksum of the break configuration
+brk1addr:	.equ	$
+brk1addrl:	.block	BYTE		; Break-1 Address Low
+brk1addrh:	.block	BYTE		; Break-1 Address High
+brk1addren:	.block	BYTE		; Break-1 Address H/L Enable
+;;;;
+brk2en:		.block	BYTE		; Break-2 enabled flag (separate from the condition)
+brk2addr:	.equ	$
+brk2addrl:	.block	BYTE		; Break-2 Address Low
+brk2addrh:	.block	BYTE		; Break-2 Address High
+brk2addren:	.block	BYTE		; Break-2 Address H/L Enable
+;;;;
+brk3en:		.block	BYTE		; Break-3 enabled flag (separate from the condition)
+brk3addr:	.equ	$
+brk3addrl:	.block	BYTE		; Break-3 Address Low
+brk3addrh:	.block	BYTE		; Break-3 Address High
+brk3addren:	.block	BYTE		; Break-3 Address H/L Enable
+;;;;
+brk4en:		.block	BYTE		; Break-4 enabled flag (separate from the condition)
+brk4addr:	.equ	$
+brk4addrl:	.block	BYTE		; Break-4 Address Low
+brk4addrh:	.block	BYTE		; Break-4 Address High
+brk4addren:	.block	BYTE		; Break-4 Address H/L Enable
 ;
 ;
+		.align	2
 doc_cmd:	.block	BYTE		; Last command from DOC
 doc_cnt:	.block	BYTE		; Byte count from DOC
 doc_addr:	.block	WORD		; Target addr from DOC
@@ -94,3 +134,99 @@ STK		.sect
 		.block	254		; Debug monitor stack space (not much stack is used)
 dbmstk:		.equ	$
 
+
+	.stitle	"Fletcher16 Data Block Validation"
+CODE		.sect	W
+
+vblk_magic_val:	.equ	0a5h
+vblk_max_len:	.equ	253		; Max payload bytes (253 + 2 header = 255 max)
+
+; ---------------------------------------------------------------------------
+; vblk_verify - Verify a vblk_t structure in memory
+;
+; Entry:  ix = pointer to vblk_t structure:
+;              (ix+0) = magic
+;              (ix+1) = buflen (0..254)
+;              (ix+2) = fletcher16 low byte  (sum1)
+;              (ix+3) = fletcher16 high byte (sum2)
+;              (ix+4) = payload[0..buflen-1]
+;
+; Exit:   Z flag set (Z)   = valid buffer (magic and checksum match)
+;         Z flag clear (NZ) = invalid buffer
+;         hl = computed fletcher16 (h = sum2, l = sum1)
+;
+; Modifies: af, bc, de, hl
+; ---------------------------------------------------------------------------
+vblk_verify:
+        	ld	a,(ix+i_magic)  ; compare expected magic with vblk->magic
+		cp	vbuf_magic_val
+        	ret     nz              ; return NZ immediately if magic mismatch
+
+        	ld      b,(ix+i_buflen) ; b = buflen (also used as djnz counter later)
+        	ld      a,b
+        	cp      255             ; guard against uninitialized 0xff length
+        	jr      nz,.len_ok
+        	or      a               ; force NZ flag (since a = 255 != 0)
+        	ret
+.len_ok:
+        	ld      de,0           ; d = sum2 (0), e = sum1 (0)
+        ; Accumulate header bytes: (ix+0) [magic] and (ix+1) [buflen]
+        	ld      a,(ix+i_magic)
+        	call    .f16_step
+        	ld      a,(ix+i_buflen)
+        	call    .f16_step
+
+        ; Accumulate payload bytes starting at ix + 4
+        	ld      a,b            	; check if buflen == 0
+        	or      a
+        	jr      z,.compare     	; skip loop if empty payload
+
+        	push    ix
+        	pop     hl		; hl = ix
+        	ld      bc,4
+        	add     hl,bc          	; hl = &vblk->payload[0]
+        	ld      b,(ix+i_buflen) ; restore loop counter b = buflen
+.loop:
+        	ld      a,(hl)
+        	call    .f16_step
+        	inc     hl
+        	djnz    .loop
+        ; Compare computed (d=sum2, e=sum1) against stored (ix+3), (ix+2)
+.compare:
+        	ld      h,d            	; return computed checksum in hl
+	        ld      l,e
+
+        	ld      a,e
+        	cp      (ix+i_sum1)	; compare sum1 with low byte
+        	ret     nz              ; return NZ on mismatch
+
+        	ld      a,d
+        	cp      (ix+i_sum2)     ; compare sum2 with high byte
+        	ret                     ; returns Z if match, NZ if mismatch
+
+; ---------------------------------------------------------------------------
+; .f16_step - Fold byte in A into Fletcher-16 accumulators (D=sum2, E=sum1)
+; Uses modulo-255 reduction without division.
+; Modifies: af
+; ---------------------------------------------------------------------------
+.f16_step:
+        	add     a,e            	; sum1 = (sum1 + byte) mod 255
+        	adc     a,0            	; fold carry back in (256 mod 255 == 1)
+        	cp      255             ; handle exact 255 -> 0
+        	jr      nz,.s1_ok
+        	xor     a
+.s1_ok:
+        	ld      e,a
+
+        	add     a,d            	; sum2 = (sum2 + sum1) mod 255
+        	adc     a,0            	; fold carry back in
+        	cp      255     	; handle exact 255 -> 0
+        	jr      nz,.s2_ok
+        	xor     a
+.s2_ok:
+        	ld      d,a
+        	ret
+
+		.align	2
+		.byte	"!vbcheck!"
+		.end
