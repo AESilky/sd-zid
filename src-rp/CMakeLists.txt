@@ -245,10 +245,11 @@ target_link_libraries(docsbc_db
 )
 # 1. Gather all C files from your two source directories
 file(GLOB DEOPT_FILES1 "${CMAKE_CURRENT_LIST_DIR}/dc/*.c")
-file(GLOB DEOPT_FILES2 "${CMAKE_CURRENT_LIST_DIR}/dbusc/*.c")
+file(GLOB DEOPT_FILES2 "${CMAKE_CURRENT_LIST_DIR}/dc/cmd/*.c")
+file(GLOB DEOPT_FILES3 "${CMAKE_CURRENT_LIST_DIR}/dbusc/*.c")
 
 # 2. Combine the file lists
-set(MY_DEOPT_FILES ${DEOPT_FILES1} ${DEOPT_FILES2})
+set(MY_DEOPT_FILES ${DEOPT_FILES1} ${DEOPT_FILES2} ${DEOPT_FILES3})
 
 # 3. Force the -O0 flag onto every file in those directories
 if(MY_DEOPT_FILES)

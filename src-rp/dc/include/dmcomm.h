@@ -78,6 +78,18 @@ extern bool dmc_op_inprocess();
 extern uint8_t dmc_op_request(dmc_cmd_op_t* cmdop);
 
 /**
+ * @brief Status of whether the DM needs the Breaks Spec updated
+ * @ingroup debugcontrol
+ * 
+ * When the DM first boots or if the SBC modifies the DM memory, the
+ * DM needs the Breaks Specification sent to it. This method returns the
+ * status that the DM has sent.
+ * 
+ * @return bool true if the Breaks Spec is needed
+ */
+extern bool dmc_brks_needed();
+
+/**
  * @brief Status of whether the target is the SBC (same board as debug monitor)
  * @ingroup debugcontrol
  * 
@@ -86,6 +98,17 @@ extern uint8_t dmc_op_request(dmc_cmd_op_t* cmdop);
  * @return bool True if the target is the Single Board Computer (same board) 
  */
 extern bool dmc_tgt_is_sbc();
+
+/**
+ * @brief Status of whether the target was interrupted by the last ATTN generated
+ * @ingroup debugcontrol
+ * 
+ * If the target was running when the last command was sent (ATTN asserted), this
+ * status is set and this method returns `true`.
+ * 
+ * @return bool `true` if Target was interrupted by ATTN
+ */
+extern bool dmc_tgt_was_interrupted();
 
 /**
  * @brief Initialize the module. Must be called once/only-once before module use.

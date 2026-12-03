@@ -3,6 +3,8 @@ add_library(dc_cmd INTERFACE)
 
 target_sources(dc_cmd INTERFACE
     cmds.c
+    brkcmd.c
+    dcb_shared.c
 )
 
 target_include_directories(dc_cmd INTERFACE
