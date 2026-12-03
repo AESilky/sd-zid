@@ -50,11 +50,13 @@ typedef enum DM_CMDS_ {
     //
     DMPBRKPNTS      = 0x86, // Breakpoints Configure
     //
-    DMGREGALL       = 0x88,	// 
-    DMPREGALL       = 0x89,	//
+    DMSTOP          = 0x87, // Stop execution (NOP if Target isn't running)
     //
-    DMGIEDV         = 0x8A,	// 
-    DMPIEDV         = 0x8B,	// 
+    DMGREGALL       = 0x88,	// Get all registers
+    DMPREGALL       = 0x89,	// Put all registers
+    //
+    DMGIEDV         = 0x8A,	// Get IE state
+    DMPIEDV         = 0x8B,	// Put IE state
     DMGREG          = 0x90,	//  90..9F
     DMPREG          = 0xA0,	//  A0..AF
     DMGRP           = 0xB0,	//  B0..B3
@@ -104,20 +106,19 @@ typedef enum DM_BRK_OP_ {
     DMBRKOP_PR  = 0x6,	// Port (I/O) Read
     DMBRKOP_AP  = 0x7	// Any Port (I/O) Operation
 } dmbrk_op_t;
+#define DMBRK_UA1_M     (0b00001000)
+#define DMBRK_UA2n_M    (0b10000000)
 
 /**
  * @brief Structure containing Data configuration for a breakpoint
  * @ingroup dmcomm
  * 
  * Used for Data, and Data-Don't-Care.
- * 
- * Specified using specific size data types (rather than) the actual data types.
  */
 typedef struct DMBRK_D_ {
     uint8_t     d;          // Data
     uint8_t     dx;         // Data Don't Care
-    uint8_t     brk;        // Use for Break-x Bitfield [xxxxxxN1]
-} dmbrk_d_s;                //  (3 bytes)
+} dmbrk_d_s;                //  (2 bytes)
 
 /**
  * @brief Breakpoint Address specification.
@@ -127,40 +128,37 @@ typedef struct DMBRK_D_ {
  * 
  * Specified using specific size data types (rather than) the actual data types.
  */
-typedef struct DMBRK_EA_ {
-    uint8_t     en;         // Enable (bool)
+typedef struct DMBRK_ADDR_ {
     uint8_t     al;         // Address LOW
     uint8_t     ah;         // Address HIGH
-    uint8_t     aen;        // Address HIGH/LOW Enable [xxxxxxhl]
-} dmbrk_ea_s;               //  (4 bytes)
-
-#define DMBRK_ADDR_NA  (0b00000000)
-#define DMBRK_ADDR_UBH (0b00000010)
-#define DMBRK_ADDR_UBL (0b00000001)
-#define DMBRK_ADDR_UW  (0b00000011)
+} dmbrk_addr_s;               //  (2 bytes)
 
 /**
  * @brief Overall Breakpoint Specification (sent to DM)
  * @ingroup dmcomm
  * 
  * Contains:
- *      - Data and Don't-Care spec (shared)
- *      - Break-1 Operation
- *      - Break-2..4 Operation
- *      - Array of Enable and Address spec
- *          0. Break-1
- *          1. Break-2
- *          2. Break-3
- *          3. Break-4
+ *      - Bytes to be written directly to the Breakpoint Ports
  */
 typedef struct DMBRK_SPEC_ {
-    uint8_t     sync_only;  // SYNC Only (no break - bool)
-    uint8_t     soft_en;    // SOFT BP (RST38) Enable
-    dmbrk_d_s   ddc;        // Data and Don't-Care
-    dmbrk_op_t  b1_op;      // Break-1 Operation. NOTE: May contain OP when break is disabled
-    dmbrk_op_t  bn_op;      // Break-2..4 Operation. NOTE: May contain OP when break is disabled
-    dmbrk_ea_s  brk_aen[4]; // Break-1..4 Enable and Address
-} dmbrk_spec_s;             //  (1 + 3 + 1 + 1 + (4 * 4)) = 22 Bytes
+    uint8_t         bd_ctrl;    // 7..5, 4:SOFT, 3:SYNC-M, 2:Bn-UseDATA, 1:B1-UseDATA
+    uint8_t         b_ops;      // Break-1&2n Operation. NOTE: May contain OP when break is disabled
+    dmbrk_addr_s    brk_addr[4];// Break-1..4 Address
+    uint8_t         brk_aen;    // Break Address Enables: H4L4.H3L3.H2L2.H1L1 - L4..2 Disable address
+    uint8_t         brk_en;     // Flags for each break enabled (2-bits) to be AND'ed with AEN at runtime
+    dmbrk_d_s       ddc;        // Data and Don't-Care
+} dmbrk_spec_s;             //  1+1+(4*2)+1+2=13 Bytes
+// Defines for the combined break bytes
+#define DMBRK_BC_SOFT_M     (0b00010000)    // Soft Break Enable - In BRD_CTRL
+#define DMBRK_BC_SYNC_M     (0b00001000)    // SYNC-ONLY Mode - In BRD_CTRL
+#define DMBRK_BC_Bn_DUSE_M  (0b00000100)    // B2n Use DATA - In BRD_CTRL
+#define DMBRK_BC_B1_DUSE_M  (0b00000010)    // B1 Use DATA - In BRD_CTRL
+#define DMBRK_ADDR_DIS_M    (0b00000000)    // Disable for B4..2 
+#define DMBRK_ADDR_UBH_M    (0b00000010)    // HIGH-ONLY for B1 (disables B4..2)
+#define DMBRK_ADDR_UBL_M    (0b00000001)    // LOW-ONLY
+#define DMBRK_ADDR_UW_M     (0b00000011)    // HIGH and LOW
+#define DMBRK_OP_M          (0b00000111)    // Operation mask
+#define DMBRK_EN_M          (0x03)          // Flag for Break Enable that are AND'ed to the ADDR Enables
 
 typedef struct __attribute__((packed)) BRKS_VBLK_S_ {
     uint8_t         magic;

@@ -48,7 +48,6 @@
 #define DMSIM_STATnDLY  2   // Delay (ms) before simulated status 1
 
 typedef void (*dm_op_func) (msg_handler_fn on_cmplt1);
-typedef void (*dm_op_at_func)(zregWv_t, msg_handler_fn);
 
 // ====================================================================
 // Data Section
@@ -69,13 +68,12 @@ static int _dm_brk_vblk_len;                      //  size of the Verified Block
 static volatile dmmode_t _mode;                 // The current mode (UNKNOWN/DEBUG/TARGET/ERROR)
 
 static volatile dm_op_func _on_brkspec_cmplt;   // The Operation Function to call when sending the Break Spec is complete
-static volatile dm_op_at_func _on_brkspec_at_cmplt;
-static volatile zregWv_t _on_brkspec_at_a1;
 static volatile msg_handler_fn _on_brkspec_cmplt1;
 
 static volatile char _promptbuf[128];           // Buffer to build the prompt into
 static volatile bool _prompten;                 // Flag to temporarily disable the prompt
 
+static volatile bool _brk_bell;                 // Ring the bell when a break is hit
 static volatile bool _uc;                       // Upper case
 
 _Static_assert(sizeof(dmbrk_spec_s) < 255, "Payload exceeds uint8_t buflen");
@@ -85,7 +83,6 @@ _Static_assert(sizeof(dmbrk_spec_s) < 255, "Payload exceeds uint8_t buflen");
 // ====================================================================
 
 static void _oc_brkchain(cmt_msg_t* msg);
-static void _oc_brkchain_at(cmt_msg_t* msg);
 static void _oc_dmver(cmt_msg_t* msg);
 
 static void _oc1_dm_brk_hit(cmt_msg_t* msg);
@@ -159,10 +156,11 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
             if (_dm_sim) {
                 dm_cmd_t cmd = _dm_op_inproc.cmd;
                 if (cmd == DMGO || cmd == DMGOWREG || cmd == DMSTEP || cmd == DMSTEPWREG) {
-                    // GO and STEP have a different status
+                    // GO and STEP have a different status to signal they have started
                     msg->data.value8u = DMTGTGO;
                 }
                 else {
+                    // Other commands will signal that they are done
                     msg->data.value8u = DMOPDONE;
                 }
                 int32_t delay = DMSIM_STATnDLY;
@@ -174,11 +172,13 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
             // DM is responding to us, saying it finished the command
             // We also get a Command Done message.
             if (_dm_sim) {
+                cmt_msg_t oc_msg;
                 int32_t delay = DMSIM_STATnDLY;
-                msg->data.v32_vp.val.v32u = DMC_COS_COMPLETED;
-                msg->data.v32_vp.vptr = (void*)_dm_op_inproc.cmd;
-                cmt_exec0_init(msg, _dm_op_inproc.on_cmplt0);
-                schedule_core0_msg_in_ms(delay, msg);
+                oc_msg.data.v32_vp.vptr = (void*)_dm_op_inproc.cmd;
+                oc_msg.data.v32_vp.val.v32u = DMC_COS_COMPLETED;
+                _dm_op_inproc.state = DMC_COS_INPROCESS;
+                cmt_msg_init(&oc_msg, MSG0_DM_CMD_CMPLT);
+                schedule_core0_msg_in_ms(delay, &oc_msg);
             }
             break;
         case DMSSDONE:
@@ -285,20 +285,6 @@ static void _dm_brkspec_chain(dm_op_func op_func, msg_handler_fn on_cmplt1) {
     _on_brkspec_cmplt = op_func;
     _on_brkspec_cmplt1 = on_cmplt1;
     _dm_cmd_request(DMPBRKPNTS, (volatile uint8_t*)&(dm_brk_spec_vb.brk_vblk), _dm_brk_vblk_len, NULL, 0, NULL, 0, _oc_brkchain, NULL, NULL);
-}
-
-/**
- * Send the Breaks Spec to the DM and then call the Op Function that was
- * originally called.
- *
- * @param op_func The function to call when sending the Breaks Spec is complete.
- * @param on_cmplt1 The Message Handler function that was originally passed to the Op Func
- */
-static void _dm_brkspec_at_chain(dm_op_at_func op_at_func, zregWv_t pc, msg_handler_fn on_cmplt1) {
-    _on_brkspec_at_cmplt = op_at_func;
-    _on_brkspec_at_a1 = pc;
-    _on_brkspec_cmplt1 = on_cmplt1;
-    _dm_cmd_request(DMPBRKPNTS, (volatile uint8_t*)&(dm_brk_spec_vb.brk_vblk), _dm_brk_vblk_len, NULL, 0, NULL, 0, _oc_brkchain_at, NULL, NULL);
 }
 
 /* Request a DM Operation from Core-0 */
@@ -426,15 +412,13 @@ static volatile const dmc_cmd_op_t* _oc_sanity_check(const char* cmd_str, dm_cmd
     dm_cmd_t cmd = (dm_cmd_t)msg->data.v32_vp.vptr;
     dmc_cmd_op_state_t state = (dmc_cmd_op_state_t)msg->data.v32_vp.val.v32u;
     volatile const dmc_cmd_op_t* dm_op = dmc_op_last();
+    if (_dm_sim) {
+        dm_op = &_dm_op_inproc;
+    }
     //
-    // Sanity check that the command is the GET ALL REGISTERS and that
-    // it completed.
+    // Sanity check that the command requested is the one completed.
     if (cmd != cmd_expected) {
         shell_printferr("%s: Command completed is not as expected. Complete: %02X  Expected: %02X\n", cmd_str, cmd, cmd_expected);
-        goto ERROR_;
-    }
-    if (dm_op->cmd != cmd_expected) {
-        shell_printferr("%s: Last command is not as expected. Last: %02X  Expected: %02X\n", cmd_str, dm_op->cmd, cmd_expected);
         goto ERROR_;
     }
     if (state != DMC_COS_COMPLETED && state != DMC_COS_CANCELLED) {
@@ -474,36 +458,6 @@ static void _oc_brkchain(cmt_msg_t* msg) {
     volatile dm_op_func fn = _on_brkspec_cmplt;
     _on_brkspec_cmplt = NULL;
     fn(_on_brkspec_cmplt1);
-
-ERROR_:
-    return;
-}
-
-static void _oc_brkchain_at(cmt_msg_t* msg) {
-    volatile const dmc_cmd_op_t* dm_op = _oc_sanity_check("SET BREAKS SPEC (AT)", DMPBRKPNTS, msg);
-
-    if (!dm_op || !_on_brkspec_at_cmplt) {
-        goto ERROR_;
-    }
-
-    // If the DM still says that its Breaks Spec is invalid, run the On-Complete function
-    // with an error status.
-    if (dmc_brks_needed()) {
-        if (_on_brkspec_cmplt1) {
-            cmt_msg_t fmsg;
-            fmsg.data.v32_vp.val.v32u = (uint32_t)DMC_COD_ERROR;
-            fmsg.data.v32_vp.vptr = msg->data.v32_vp.vptr;
-            cmt_exec1_init(&fmsg, dm_op->on_cmplt1);
-            post_core1(&fmsg);
-        }
-        goto ERROR_;
-    }
-    dm_brk_spec_vb.dirty = false;
-
-    // Chain into the method that was originally called
-    volatile dm_op_at_func fn = _on_brkspec_at_cmplt;
-    _on_brkspec_at_cmplt = NULL;
-    fn(_on_brkspec_at_a1, _on_brkspec_cmplt1);
 
 ERROR_:
     return;
@@ -690,6 +644,21 @@ ERROR_:
     return;
 }
 
+static void _oc_stop(cmt_msg_t* msg) {
+    volatile const dmc_cmd_op_t* dm_op = _oc_sanity_check("STOP", DMSTOP, msg);
+
+    if (!dm_op) {
+        goto ERROR_;
+    }
+    if (dm_op->on_cmplt1) {
+        // Get all the registers before calling the completed method
+        dm_getallreg(dm_op->on_cmplt1);
+    }
+
+ERROR_:
+    return;
+}
+
 static void _oc_dmver(cmt_msg_t* msg) {
     // The version has been received
     volatile const dmc_cmd_op_t* dm_op = _oc_sanity_check("VERSION", DMVER, msg);
@@ -719,6 +688,9 @@ ERROR_:
 static void _oc1_dm_brk_hit(cmt_msg_t* msg) {
     dc_prompt_en(false);
     shell_printf("\n%s\n", dmm_break_hit);
+    if (_brk_bell) {
+        shell_putc(BEL);
+    }
     _print_cpu(true);
 }
 
@@ -778,37 +750,44 @@ dmmode_t dm_get_mode() {
     return _mode;
 }
 
+void _go_c(msg_handler_fn on_cmplt1) {
+    _dm_cmd_request(DMGO, NULL, 0, NULL, 0, NULL, 0, _oc_go, on_cmplt1, NULL);
+    _mode = DMM_TARGET;
+}
+
+void _goat_c(msg_handler_fn on_cmplt1) {
+        _dm_cmd_request(DMGOWREG,
+            z80reg_buf_get(), ZREGALLBYTES, NULL, 0, NULL, 0, _oc_gowreg, on_cmplt1, NULL);
+    _mode = DMM_TARGET;
+}
+
 void dm_go(msg_handler_fn on_cmplt1) {
     bool brks_send = (dm_brk_spec_vb.dirty || dmc_brks_needed());
     bool zregs_mod = z80regs_modified();
     if (zregs_mod) {
         z80regs_seal();
         if (brks_send) {
-            _dm_brkspec_chain(dm_go, on_cmplt1);
+            _dm_brkspec_chain(_goat_c, on_cmplt1);
         } else {
-            _dm_cmd_request(DMGOWREG, z80reg_buf_get(), ZREGALLBYTES, NULL, 0, NULL, 0, _oc_gowreg, on_cmplt1, NULL);
+            _goat_c(on_cmplt1);
         }
     } else {
         if (brks_send) {
-
+            _dm_brkspec_chain(_go_c, on_cmplt1);
         } else {
-            _dm_cmd_request(DMGO, NULL, 0, NULL, 0, NULL, 0, _oc_go, on_cmplt1, NULL);
+            _go_c(on_cmplt1);
         }
     }
-    _mode = DMM_TARGET;
 }
 
 void dm_goat(zregWv_t pc, msg_handler_fn on_cmplt1) {
-    bool brks_send = (dm_brk_spec_vb.dirty || dmc_brks_needed());
     regpc_sv(pc);
     z80regs_seal();
+    bool brks_send = (dm_brk_spec_vb.dirty || dmc_brks_needed());
     if (brks_send) {
-        _dm_brkspec_at_chain(dm_goat, pc, on_cmplt1);
-    } else {
-        _dm_cmd_request(DMGOWREG,
-         z80reg_buf_get(), ZREGALLBYTES, NULL, 0, NULL, 0, _oc_gowreg, on_cmplt1, NULL);
+        _dm_brkspec_chain(_goat_c, on_cmplt1);
     }
-    _mode = DMM_TARGET;
+    _goat_c(on_cmplt1);
 }
 
 void dm_mem_get(uint16_t cnt, msg_handler_fn on_cmplt1) {
@@ -839,19 +818,52 @@ bool dm_simulated() {
     return _dm_sim;
 }
 
-void dm_step(msg_handler_fn on_cmplt1) {
+void _step_c(msg_handler_fn on_cmplt1) {
     _dm_cmd_request(DMSTEP, NULL, 0, NULL, 0, NULL, 0, _oc_step, on_cmplt1, NULL);
+    _mode = DMM_TARGET;
+}
+
+void _stepat_c(msg_handler_fn on_cmplt1) {
+    _dm_cmd_request(DMSTEPWREG, z80reg_buf_get(), ZREGALLBYTES, NULL, 0, NULL, 0, _oc_stepat, on_cmplt1, NULL);
+    _mode = DMM_TARGET;
+}
+
+void dm_step(msg_handler_fn on_cmplt1) {
+    bool brks_send = (dm_brk_spec_vb.dirty || dmc_brks_needed());
+    bool zregs_mod = z80regs_modified();
+    if (zregs_mod) {
+        z80regs_seal();
+        if (brks_send) {
+            _dm_brkspec_chain(_stepat_c, on_cmplt1);
+        }
+        else {
+            _stepat_c(on_cmplt1);
+        }
+    }
+    else {
+        if (brks_send) {
+            _dm_brkspec_chain(_step_c, on_cmplt1);
+        }
+        else {
+            _step_c(on_cmplt1);
+        }
+    }
 }
 
 void dm_stepat(zregWv_t pc, msg_handler_fn on_cmplt1) {
     regpc_sv(pc);
-    _dm_cmd_request(DMSTEPWREG, z80reg_buf_get(), ZREGALLBYTES, NULL, 0, NULL, 0, _oc_step, on_cmplt1, NULL);
+    z80regs_seal();
+    bool brks_send = (dm_brk_spec_vb.dirty || dmc_brks_needed());
+    if (brks_send) {
+        _dm_brkspec_chain(_stepat_c, on_cmplt1);
+    }
+    else {
+        _stepat_c(on_cmplt1);
+    }
 }
 
 void dm_stop(msg_handler_fn on_cmplt1) {
-    if (_mode == DMM_TARGET) {
-        dm_getallreg(on_cmplt1);
-    }
+    _dm_cmd_request(DMSTOP, NULL, 0, NULL, 0, NULL, 0, _oc_stop, on_cmplt1, NULL);
 }
 
 bool dm_tgt_is_sbc() {
@@ -947,6 +959,9 @@ int dc_modinit() {
     regpc_sv(0x555B);  // PC (Program Counter)
     regix_sv(0x566C);  // IX (Index X)
     regiy_sv(0x577D);  // IY (Index Y)
+    //
+    // Mark that they are 'valid' so we don't automatically send them to DM
+
 
     // ZZZ for debug, fill our memory buffer with an incrementing pattern
     for (int i = 0; i < PAGE; i++) {
@@ -957,6 +972,7 @@ int dc_modinit() {
     _dm_brk_vblk_len = sizeof(brkcfg_vblk_t);
     memset((void*)&(dm_brk_spec_vb.brk_vblk), 0, _dm_brk_vblk_len);
     dm_brk_spec_vb.brk_vblk.buflen = sizeof(dmbrk_spec_s);
+    dm_brk_spec_vb.brk_vblk.brks_spec.b_ops = (DMBRK_UA2n_M | DMBRK_UA1_M); // Indicate that ADDR should be used
     dc_brkcfg_seal(&dm_brk_spec_vb.brk_vblk);
     dm_brk_spec_vb.dirty = true;
 
@@ -974,7 +990,8 @@ int dc_modinit() {
     cmt_msg_hdlr_add_for_core(MSG0_DM_STATUSRCVD, _handle_dm_statusrcvd, 0);
     _prompten = true;
     shell_set_promptprov(_prompt_prov);
-    _uc = true;     // Start with Upper Case enabled
+    _uc = true;         // Start with Upper Case enabled
+    _brk_bell = true;   // Start with BREAK bell enabled
     
     return retval;
 

@@ -567,8 +567,8 @@ static void _prn_break_header(volatile dmbrk_spec_s* brk_spec) {
         num_valstr_nb_eb(cmd_prnbuf, data->d, RS_BYTE, _uc);
         SHPF("(%s)", cmd_prnbuf);
     }
-    const char* soften = (brk_spec->soft_en ? "Enabled" : "Disabled");
-    const char* mode = (brk_spec->sync_only ? brk_sync : brk_break);
+    const char* soften = ((brk_spec->bd_ctrl & DMBRK_BC_SOFT_M) ? "Enabled" : "Disabled");
+    const char* mode = ((brk_spec->bd_ctrl & DMBRK_BC_SYNC_M) ? brk_sync : brk_break);
     SHPF(" %s:%s  %s:%s\n", brk_soft, soften, brk_mode, mode);
 }
 
@@ -577,48 +577,50 @@ static void _prn_break_num(int bn) {
 }
 
 static void _prn_break_subline(volatile dmbrk_spec_s* brk_spec, int bn) {
-    const volatile dmbrk_ea_s* brk_ea = &(brk_spec->brk_aen[bn]);
+    const volatile dmbrk_addr_s* brk_addr = &(brk_spec->brk_addr[bn]);
+    int en_shft = bn * 2;
+    uint8_t aen = (brk_spec->brk_aen >> en_shft) & DMBRK_ADDR_UW_M;
+
     // Address
-    if ((brk_ea->aen & 0b00000011) == 0b00000001) {
-        // Lower Byte
-        num_valstr_nb_eb(cmd_prnbuf, brk_ea->al, RS_BYTE, _uc);
-        SHPF("%s%s", brk_d_xx, cmd_prnbuf);
-    }
-    else if ((brk_ea->aen & 0b00000011) == 0b00000010) {
-        // Upper Byte
-        num_valstr_nb_eb(cmd_prnbuf, brk_ea->ah, RS_BYTE, _uc);
-        SHPF("%s%s", cmd_prnbuf, brk_d_xx);
-    }
-    else if ((brk_ea->aen & 0b00000011) == 0b00000011) {
+    if (aen  == DMBRK_ADDR_UW_M) {
         // Both Bytes are used
-        uint16_t word = wordFromBytes(brk_ea->ah, brk_ea->al);
+        uint16_t word = wordFromBytes(brk_addr->ah, brk_addr->al);
         num_valstr_nb_eb(cmd_prnbuf, word, RS_WORD, _uc);
         SHPF("%s", cmd_prnbuf);
+    }
+    else if (aen == DMBRK_ADDR_UBL_M) {
+        // Lower Byte
+        num_valstr_nb_eb(cmd_prnbuf, brk_addr->al, RS_BYTE, _uc);
+        SHPF("%s%s", brk_d_xx, cmd_prnbuf);
+    }
+    else if (aen == DMBRK_ADDR_UBH_M) {
+        // Upper Byte
+        num_valstr_nb_eb(cmd_prnbuf, brk_addr->ah, RS_BYTE, _uc);
+        SHPF("%s%s", cmd_prnbuf, brk_d_xx);
     }
     else {
         // Not specified yet - print spaces
         SHPS(dcm_sps(nbase_width(RS_WORD)));
     }
     // Use Data or Not (only specified on 1 and 2)
-    int bnd = (bn < 1 ? 0 : 1);
-    if (((brk_spec->ddc.brk & (1u << bnd)) == 0)) {
-        SHPS(dcm_sps(6));
-    }
-    else {
+    uint8_t udata_m = (bn < 1 ? DMBRK_BC_B1_DUSE_M : DMBRK_BC_Bn_DUSE_M);
+    if (brk_spec->bd_ctrl & udata_m) {
         SHPF(" %s", brk_data_used);
     }
+    else {
+        SHPS(dcm_sps(6));
+    }
     // Disabled?
-    if (!brk_ea->en) {
+    if (!((brk_spec->brk_en >> en_shft) & DMBRK_EN_M)) {
         SHPF(" [%s]", brk_disabled);
     }
 }
 
 /** @brief Print the Break Info for Break 1 or 2 (main configuration) */
 static void _prn_break_mainline(volatile dmbrk_spec_s* brk_spec, int bn) {
-    const dmbrk_op_t brk_op = (bn == 0 ? (brk_spec->b1_op) : (brk_spec->bn_op));
+    const dmbrk_op_t brk_op = (bn == 0 ? (brk_spec->b_ops & DMBRK_OP_M) : ((brk_spec->b_ops >> 4) & DMBRK_OP_M));
     _prn_break_num(bn);
-    int boi = ((int)brk_op & 0x0f); // Assure that it is 0-7
-    const char* const op_str = brk_c_opstrs[boi];
+    const char* const op_str = brk_c_opstrs[brk_op];
     SHPF("%s ", op_str);
     _prn_break_subline(brk_spec, bn);
 }
@@ -725,18 +727,23 @@ static int _exec_brk(int argc, char** argv, const char* unparsed) {
     //
     // There is something to do. Make changes to a copy in case there is a problem -
     dmbrk_spec_s spec_cpy = *brks_spec;
-    // Get the spec for the correct Break
-    volatile dmbrk_ea_s* brk_ea = (apd.brkn >= 0 ? &(spec_cpy.brk_aen[apd.brkn]) : NULL);
-    volatile dmbrk_op_t* brk_op = (apd.brkn < 0 ? NULL : apd.brkn == 0 ? &(spec_cpy.b1_op) : &(spec_cpy.bn_op));
+    // Get the address spec for the correct Break
+    volatile dmbrk_addr_s* brk_addr = (apd.brkn >= 0 ? &(spec_cpy.brk_addr[apd.brkn]) : NULL);
     bool dirty = true;
+    int en_shft = (2 * apd.brkn);
+    int op_shft = (apd.brkn == 0 ? 0 : 4);
+    uint8_t op = DMBRKOP_DS;
     // Operation?
     if (apd.spec_sup & BAP_OP) {
         if (apd.brkn < 0) {
             PRNERR("Specifying operation ");
             goto ERR_BNR_;
         }
-        *brk_op = apd.op;
+        op = apd.op;
+        spec_cpy.b_ops = ((spec_cpy.b_ops & ~(DMBRK_OP_M << op_shft)) | (op << op_shft));
     }
+    // Make sure 'op' is set to the correct operation for use below
+    op = ((spec_cpy.b_ops >> op_shft) & DMBRK_OP_M);
     // Address?
     if (apd.spec_sup & (BAP_ADDR | BAP_ADDR_BU)) {
         // For Address or Byte Use, a Break# is needed.
@@ -746,39 +753,32 @@ static int _exec_brk(int argc, char** argv, const char* unparsed) {
             goto ERR_BNR_;
         }
         if (apd.spec_sup & BAP_ADDR) {
-            brk_ea->ah = highByte(apd.addr);
-            brk_ea->al = lowByte(apd.addr);
+            brk_addr->ah = highByte(apd.addr);
+            brk_addr->al = lowByte(apd.addr);
         }
         // 
         // If 'Use Byte' was specified - take what they specified
         if (apd.spec_sup & BAP_ADDR_BU) {
             if (apd.ahb) {
-                brk_ea->aen = DMBRK_ADDR_UBH;
+                spec_cpy.brk_aen = ((spec_cpy.brk_aen & ~(DMBRK_ADDR_UW_M << en_shft)) | (DMBRK_ADDR_UBH_M << en_shft));
             }
             else if (apd.alb) {
-                brk_ea->aen = DMBRK_ADDR_UBL;
+                spec_cpy.brk_aen = ((spec_cpy.brk_aen & ~(DMBRK_ADDR_UW_M << en_shft)) | (DMBRK_ADDR_UBL_M << en_shft));
             }
             else {
-                brk_ea->aen = DMBRK_ADDR_UW;
+                spec_cpy.brk_aen = (spec_cpy.brk_aen | (DMBRK_ADDR_UW_M << en_shft));
             }
         }
-        else if (apd.spec_sup & BAP_ADDR) {
+        else if ((apd.spec_sup & BAP_ADDR) || (apd.spec_sup & BAP_OP)) {
             // Set the byte use based on the operation - Memory is WORD and Port is BYTE
             //  see if OP is specified in this command - else use current operation
-            dmbrk_op_t op;
-            if (apd.spec_sup & BAP_OP) {
-                op = apd.op;
-            }
-            else {
-                op = (apd.brkn == 0 ? spec_cpy.b1_op : spec_cpy.bn_op);
-            }
             if (op >= DMBRKOP_PW && apd.addr < 256) {
                 // Port op - use low byte
-                brk_ea->aen = DMBRK_ADDR_UBL;
+                spec_cpy.brk_aen = ((spec_cpy.brk_aen & ~(DMBRK_ADDR_UW_M << en_shft)) | (DMBRK_ADDR_UBL_M << en_shft));
             }
             else {
                 // Memory op or an address larger than a byte was specified - use both bytes
-                brk_ea->aen = DMBRK_ADDR_UW;
+                spec_cpy.brk_aen = (spec_cpy.brk_aen | (DMBRK_ADDR_UW_M << en_shft));
             }
         }
     }
@@ -791,20 +791,16 @@ static int _exec_brk(int argc, char** argv, const char* unparsed) {
         if (apd.dle > 0) {
             // Enable the selected Break
             //  Make sure the Break has an Operation and Address
-            if ((!brk_op || brk_op == DMBRKOP_DS) || (!brk_ea || brk_ea->aen == DMBRK_ADDR_NA)) {
+            if (!op || !((spec_cpy.brk_aen >> en_shft) & DMBRK_ADDR_UW_M)) {
                 PRNERR("Enabling break requires that an operation and address be set.\n");
                 status = AP_ERR_MP;
                 goto ERR_;
             }
-            brk_ea->en = 0xff;
+            spec_cpy.brk_en |= (DMBRK_EN_M << en_shft);
         }
         else {
             // Disable the selected Break
-            brk_ea->en = 0x00;
-            // For Break-2..4 also set the Address H/L enable to 0
-            if (apd.brkn > 0) {
-                brk_ea->aen = 0;
-            }
+            spec_cpy.brk_en &= ~(DMBRK_EN_M << en_shft);
         }
     }
     // Data and Don't Care?
@@ -815,37 +811,38 @@ static int _exec_brk(int argc, char** argv, const char* unparsed) {
             apd.spec_sup |= BAP_DATA_DE;
         }
     }
+    // Use Data?
     if (apd.spec_sup & BAP_DATA_DE) {
-        uint8_t em = (apd.brkn == 0 ? 0x01 : 0x02);
+        uint8_t em = (apd.brkn == 0 ? DMBRK_BC_B1_DUSE_M : DMBRK_BC_Bn_DUSE_M);
         if (apd.data_dle > 0) {
-            spec_cpy.ddc.brk |= em;
+            spec_cpy.bd_ctrl |= em;
         }
         else if (apd.data_dle < 0) {
-            spec_cpy.ddc.brk &= (~em & 0x03);
+            spec_cpy.bd_ctrl &= ~em;
         }
     }
     // Was SoftBreak Enable/Disable specified?
     if (apd.soft_dle) {
         if (apd.soft_dle > 0) {
-            spec_cpy.soft_en = true;
+            spec_cpy.bd_ctrl |= DMBRK_BC_SOFT_M;
         }
         else {
-            spec_cpy.soft_en = false;
+            spec_cpy.bd_ctrl &= ~DMBRK_BC_SOFT_M;
         }
     }
     // Was BREAK/SYNC specified?
     if (apd.bls) {
         if (apd.bls > 0) {
-            spec_cpy.sync_only = true;
+            spec_cpy.bd_ctrl |= DMBRK_BC_SYNC_M;
         }
         else {
-            spec_cpy.sync_only = false;
+            spec_cpy.bd_ctrl &= ~DMBRK_BC_SYNC_M;
         }
     }
-    // If a break number, operation, and address were all specified and 
-    //  'Enable/Disable' wasn't specified - enable that break
+    // If 'Enable/Disable' wasn't specified and a break number, operation and address were specified
+    //  - enable that break
     if (((apd.spec_sup & BAP_ENDIS) == 0) && (apd.spec_sup & (BAP_BRKNUM | BAP_OP | BAP_ADDR)) == (BAP_BRKNUM | BAP_OP | BAP_ADDR)) {
-        brk_ea->en = 0xff;
+        spec_cpy.brk_en |= (DMBRK_EN_M << en_shft);
     }
     // If we get here copy the values back to the real spec (errors would have exited out)
     *brks_spec = spec_cpy;

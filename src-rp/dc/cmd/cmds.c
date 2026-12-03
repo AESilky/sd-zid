@@ -1479,12 +1479,11 @@ static int _exec_stop(int argc, char** argv, const char* unparsed) {
         return (-1);
     }
     if (dm_get_mode() != DMM_TARGET) {
-        PRNERR("%s\n", dcm_cmd_inappro);
-        goto FINALLY_;
+        PRNERR(" if you say so...\n");
     }
     dm_stop(_stop_c);
     dc_prompt_en(false);
-FINALLY_:
+//FINALLY_:
     return (retval);
 }
 
