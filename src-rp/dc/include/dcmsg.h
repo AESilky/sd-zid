@@ -37,7 +37,7 @@ GLOBL CMSG dcm_regwhdr  MSGV("   IX     IY     PC     SP");
 GLOBL CMSG dcm_regwudr  MSGV(" ------ ------ ------ ------");
 GLOBL CMSG dcm_ds80     MSGV("--------------------------------------------------------------------------------");
 GLOBL CMSG dcm_sp80     MSGV("                                                                                ");
-/** @brief Get a string of 'n' spaces (up to 80) */
+/** @brief Get a string of 'n' dashes (up to 80) */
 static inline const char* dcm_dashs(int n) {n %= 80; return (dcm_ds80 + (80 - n));}
 /** @brief Get a string of 'n' spaces (up to 80) */
 static inline const char* dcm_sps(int n) { n %= 80; return (dcm_sp80 + (80 - n)); }
@@ -57,6 +57,7 @@ GLOBL CMSG dcm_loc MSGV("location");
 GLOBL CMSG dcm_mem_get_err MSGV("Error getting target memory");
 GLOBL CMSG dcm_pc MSGV("PC");
 GLOBL CMSG dcm_size MSGV("size");
+GLOBL CMSG dcm_value MSGV("value");
 
 
 /* Debug Monitor Messages */

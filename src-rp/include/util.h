@@ -322,6 +322,62 @@ extern unsigned int uint_from_hexstr(const char* str, bool* success);
  */
 extern unsigned int uint_from_str(const char* str, bool* success);
 
+/**
+ * @brief Verified Block
+ * @ingroup vblk
+ *
+ * === Verified Block ===
+ *
+ *  Offset	    Size	    Field	            Purpose
+ *  ----------- ----------- ------------------- ------------------------------------------------------------
+ *  0x00	    1 byte	    magic(e.g., 0xA5)	Quick sanity check before running the loop
+ *  0x01	    1 byte	    len(2 to 253)	    Number of payload bytes following len(currently 30)
+ *  0x02	    len bytes	payload[...]	    Your active configuration fields(expandable up to 253 bytes)
+ *  0x02 + len	2 bytes	    fletcher16	        Stored little - endian(E at + 0, D at + 1)
+ */
+typedef struct __attribute__((packed)) VBLK_S_ {
+    uint8_t  magic;
+    uint8_t  buflen;
+    uint16_t fletcher16;
+    uint8_t  payload[];   // Flexible array member maps to concrete payload
+} vblock_t;
+#define VBLOCK_MAGIC   0xA5
+#define VBLK_MAX_LEN 252
+
+/**
+ * @brief Calculate a FLetcher16 Sum for a Verified Block structure
+ * @ingroup vblk
+ * 
+ * Used internally by the other VBlock functions.
+ * 
+ * @param vb Verified Block structure pointer
+ * @return uint16_t The Fletcher16 Sum (high-byte is Sum2, low-byte is Sum1)
+ */
+extern uint16_t vblk_calc_fletcher16(const vblock_t* vb);
+
+/**
+ * @brief Calculate the Fletcher16 sums and store them in the structure
+ * @ingroup vblk
+ * 
+ * Use to create a valid Verified Block structure.
+ * 
+ * @param vb Verified Block structure pointer
+ * @param magic The MAGIC NUMBER to use
+ * @param payload_len Length of the byte buffer payload
+ */
+extern void vblk_seal(vblock_t* vb, uint8_t magic, uint8_t payload_len);
+
+/**
+ * @brief Verify the Verified Block that uses a specified MAGIC NUMBER
+ * @ingroup vblk
+ * 
+ * 
+ * @param vb Verified Block structure pointer
+ * @param expected_magic The MAGIC NUMBER expected in the structure
+ * @return bool True the buffer is valid. False the buffer is not valid.
+ */
+extern bool vblk_verify(const vblock_t* vb, uint8_t expected_magic);
+
 #ifdef __cplusplus
 }
 #endif

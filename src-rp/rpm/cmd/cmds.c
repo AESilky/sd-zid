@@ -1,5 +1,5 @@
 /**
- * Number and Base commands.
+ * RP Module commands.
  *
  * Copyright 2026 AESilky
  * SPDX-License-Identifier: MIT License

@@ -305,6 +305,29 @@ extern volatile uint8_t* z80reg_buf_get();
 #define ZREGALLBYTES   26
 
 /**
+ * @brief True if any of the Z80 register values have been modified since last sealed
+ * @ingroup z80
+ * 
+ * Identifies if changes have been made since `z80regs_seal` was last called.
+ * 
+ * @see z80regs_seal
+ *  
+ * @return bool True if modified 
+ */
+extern bool z80regs_modified();
+
+/**
+ * @brief 'Seal' the Z80 Register values to allow checking for modifications later
+ * @ingroup z80
+ * 
+ * This should be called when the values are known to match the target. Then
+ * any changes made will cause `z80regs_modified` to return `true`.
+ * 
+ * @see z80regs_modified
+ */
+extern void z80regs_seal();
+
+/**
  * @brief Initialize the module. Must be called once/only-once before module use.
  * @ingroup z80
  *

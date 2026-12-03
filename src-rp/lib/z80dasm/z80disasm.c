@@ -1408,7 +1408,7 @@ static void _d_xorar(zda_ctx_t* ctx) {
  * All are 2 byte instructions - no additional data required.
  */
 static void _d_cb2(zda_ctx_t* ctx) {
-    ctx->d[ctx->i_ndx] = ctx->d[1]; // The second byte is the 'instruction byte'
+    ctx->i_ndx = 1; // The second byte is the 'instruction byte'
     _d_cb_process(ctx);
 }
 

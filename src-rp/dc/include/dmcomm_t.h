@@ -28,6 +28,7 @@ typedef enum DMC_CMD_OP_STATE_ {
     DMC_COS_COMPLETED,
     DMC_COS_CANCELLED,
     DMC_COS_OTHER_IP,   // Another operation is in process
+    DMC_COD_ERROR,
     DMC_COS_UNKNOWN,    // Used when the DM responded with UNKNOWN
 } dmc_cmd_op_state_t;
 

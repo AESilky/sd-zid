@@ -5,19 +5,18 @@
  * SPDX-License-Identifier: MIT License
  */
 #include "cmds.h"
-#include "debug_support.h"
+#include "brkcmd.h"
+#include "dcb_shared.h"
 
-#include "board.h"
+#include "debug_support.h"
 
 #include "cmd_t.h"
 #include "cmt.h"
 #include "dbusc.h"
-#include "dc.h"
 #include "dccfg.h"
 #include "dcmsg.h"
 #include "dmcomm.h"
 #include "nbase.h"
-#include "num.h"
 #include "shell.h"
 #include "util.h"
 #include "z80disasm.h"
@@ -27,9 +26,6 @@
 #include "dbusc/cmd/cmds.h"
 #include "number/cmd/cmds.h"
 
-#include <ctype.h>
-#include <stdlib.h>
-#include <string.h>
 
 // ====================================================================
 // Declarations
@@ -67,30 +63,13 @@ const cmd_handler_entry_t cmds_stop_entry;
 
 struct CMD_DASM_CTX_;
 /**
- * @brief Completion Function prototype
+ * @brief Disassembly Completion Function prototype
  */
 typedef void (*cmplt_fn)(struct CMD_DASM_CTX_* ctx);
 
 // ====================================================================
 // Local Constants
 // ====================================================================
-
-#define SHPF shell_printf
-#define SHPC shell_putc
-#define SHPS shell_puts
-const char at = '@';
-const char dot = '.';
-const char dsh = '-';
-const char nl = '\n';
-const char nul = '\0';
-const char sp = ' ';
-const char ul = '_';
-
-const char mtstr[] = "";
-const char sc[] = ";";
-//
-const char* const dash_s = "-";
-const char* const dot_s = ".";
 
 /** ASCII Character Long representation. (3 chars) */
 const char* const _ascii_long[] = {
@@ -130,17 +109,6 @@ const char* const _ascii_long[] = {
 };
 const char* const _ascii_del = "DL";
 
-typedef enum ADDR_IND_ {
-    ADDR_INVALID    = 0,    /* Invalid token for address value                      */
-    ADDR_ABS,               /* Absolute number value                                */
-    ADDR_REG,               /* Address from 8-bit register                          */
-    ADDR_REGPAIR,           /* Registers Pair value                                 */
-    ADDR_IND_BYTE,          /* Indirect byte (via either number or reg-pair: '[')   */
-    ADDR_IND_WORD,          /* Indirect word (via either number or reg-pair: '{')   */
-    ADDR_IND,               /* Indirect number or reg-pair: '(')                    */
-    ADDR_UPPERB             /* Port address used B for upper byte                   */
-} addr_ind_t;
-
 /** Structure to hold argument values between request and printing */
 typedef struct AC_VALS_ {
     uint16_t    addr;
@@ -168,20 +136,19 @@ typedef struct CMD_DASM_CTX_ {
 // Data Section
 // ====================================================================
 
+static volatile bool _modinit_called;
+
 static addrcnt_vals_s _addrcnt_vals;
 static addrind_vals_s _addrind_vals;
-static dccfg_t _gcfg;                // GLOBAL/BASE Configuration
-static dccfg_t _scfg;                // Override Configuration
-static dccfg_t _wcfg;                // Working Configuration
+static dccfg_t _gcfg;                   // GLOBAL/BASE Configuration
+static dccfg_t _scfg;                   // Override Configuration
+static dccfg_t _wcfg;                   // Working Configuration
 static cmddasm_ctx_s _da_ctx;           // Disassembler Context
 static uint16_t _dasm_addr;             // Disassemble address
 static uint16_t _dump_addr;             // Dump address
 static uint16_t _dump_addr_prev;        // Previous dump address
-#define PRNBUFEND 80
-#define PRNBUFLEN 81
-static char _prnbuf[PRNBUFLEN];
 static val_prvdr_fn _val_provider;
-
+static bool _uc;                        // Use uppercase
 
 // ====================================================================
 // Local/Private Declarations
@@ -194,46 +161,20 @@ static void _disasm_err();
 // Local/Private Methods
 // ====================================================================
 
-// === Inline Methods
-
-static inline void __clrbuf() {
-    memset(_prnbuf, sp, PRNBUFLEN); _prnbuf[PRNBUFEND] = nul;
-}
-
-static inline uint16_t __getval(zval_t* pval) {
-    uint16_t v;
-    if (pval->sz == RS_BYTE) {
-        v = pval->v.bv;
-    }
-    else {
-        v = pval->v.wv;
-    }
-    return v;
-}
-
-static inline void __setval(zval_t* pval, uint32_t v) {
-    if (pval->sz == RS_BYTE) {
-        pval->v.bv = (zregBv_t)lowByte(v);
-    }
-    else {
-        pval->v.wv = (zregWv_t)(v & 0xFFFF);
-    }
-}
-
 static const char* _flagbits(zregBv_t f) {
     __clrbuf();
     for (int i=0; i<8; i++) {
         bool b = (bool)(f & (0x80u >> i));
         if (i == 2 || i == 4) {
-            _prnbuf[i] = (b ? dsh : ul);
+            cmd_prnbuf[i] = (b ? dsh : ul);
         }
         else {
-            _prnbuf[i] = (b ? dcm_regfb[i] : dot);
+            cmd_prnbuf[i] = (b ? dcm_regfb[i] : dot);
         }
     }
-    _prnbuf[8] = nul;
+    cmd_prnbuf[8] = nul;
 
-    return _prnbuf;
+    return cmd_prnbuf;
 }
 
 // === Standard Methods
@@ -242,11 +183,11 @@ static void _disasm_ab() {
     // Print the address and bytes (adding blank space for non-bytes)
     int bi = 0; // Byte index
     int mtb = 4; // Assume 4 total bytes
-    num_valstr_nb_eb(_prnbuf, _da_ctx.ctx.addr, RS_WORD, _wcfg.uc.v.bval);
-    SHPF("%s ", _prnbuf);
+    num_valstr_nb_eb(cmd_prnbuf, _da_ctx.ctx.addr, RS_WORD, _wcfg.uc.v.bval);
+    SHPF("%s ", cmd_prnbuf);
     while (bi < _da_ctx.ctx.bi) {
-        num_valstr_nb_eb(_prnbuf, _da_ctx.ctx.d[bi], RS_BYTE, true);
-        SHPF("%s ", _prnbuf);
+        num_valstr_nb_eb(cmd_prnbuf, _da_ctx.ctx.d[bi], RS_BYTE, _uc);
+        SHPF("%s ", cmd_prnbuf);
         bi++; mtb--;
     }
     int blnkbytewdth = ((nbase_width(RS_BYTE) + 1) * mtb); // White space for missing bytes
@@ -379,39 +320,39 @@ static void _fmt_word(char* buf, uint16_t v) {
  * @param tkn 
  * @return uint16_t 
  */
-static uint16_t _get_addr16(const char* tkn, addr_ind_t* addr_ind) {
+uint16_t cmd_get_addr16(const char* tkn, bool use_b_ub, addr_ind_t* addr_ind) {
     *addr_ind = ADDR_INVALID;
     uint16_t addr = 0;
     valstatus_t status;
 
     // Copy the token into a modifiable buffer
-    size_t len = strcpynt(_prnbuf, tkn, PRNBUFLEN);
-    char* tknp = _prnbuf;
-    if (_prnbuf[0] == '[') {
+    size_t len = strcpynt(cmd_prnbuf, tkn, PRNBUFLEN);
+    char* tknp = cmd_prnbuf;
+    if (cmd_prnbuf[0] == '[') {
         // Indirect Byte
-        if (_prnbuf[len-1] == ']') {
+        if (cmd_prnbuf[len-1] == ']') {
             // NULL out closing bracket
-            _prnbuf[len-1] = nul;
+            cmd_prnbuf[len-1] = nul;
         }
-        tknp = _prnbuf + 1;
+        tknp = cmd_prnbuf + 1;
         *addr_ind = ADDR_IND_BYTE;
     }
-    else if (_prnbuf[0] == '{') {
+    else if (cmd_prnbuf[0] == '{') {
         // Indirect Word
-        if (_prnbuf[len - 1] == '}') {
+        if (cmd_prnbuf[len - 1] == '}') {
             // NULL out closing brace
-            _prnbuf[len - 1] = nul;
+            cmd_prnbuf[len - 1] = nul;
         }
-        tknp = _prnbuf + 1;
+        tknp = cmd_prnbuf + 1;
         *addr_ind = ADDR_IND_WORD;
     }
-    else if (_prnbuf[0] == '(') {
+    else if (cmd_prnbuf[0] == '(') {
         // Indirect (byte or word depending on context)
-        if (_prnbuf[len - 1] == ')') {
+        if (cmd_prnbuf[len - 1] == ')') {
             // NULL out closing paren
-            _prnbuf[len - 1] = nul;
+            cmd_prnbuf[len - 1] = nul;
         }
-        tknp = _prnbuf + 1;
+        tknp = cmd_prnbuf + 1;
         *addr_ind = ADDR_IND;
     }
     // Now check for a value - either a number or a word register
@@ -449,7 +390,7 @@ FINALLY_:
  * Sets 'valid' false if the token can't be resolved to a port address value.
  * 
  * If the number is specified as a byte the upper 8 address bits are pulled
- * from the Z80 register B.
+ * from the Z80 register B if `use_b_ub` is true.
  *
  * Accepts a:
  *  1) number (<256 taken as byte, >=256 taken as word)
@@ -461,11 +402,11 @@ FINALLY_:
  * @param tkn
  * @return uint16_t
  */
-static uint16_t _get_port_addr(const char* tkn, addr_ind_t* addr_ind) {
+uint16_t cmd_get_port_addr(const char* tkn, bool use_b_ub, addr_ind_t* addr_ind) {
     *addr_ind = ADDR_INVALID;
     uint16_t addr = 0;
 
-    // See if it is an 8-bit register. We handle everything else with _get_addr16.
+    // See if it is an 8-bit register. We handle everything else with cmd_get_addr16.
     const regaccess_t* ra = z80_ra_for_token(tkn);
     if (ra && ra->sz == RS_BYTE) {
         // It is an 8-bit register, 
@@ -474,7 +415,7 @@ static uint16_t _get_port_addr(const char* tkn, addr_ind_t* addr_ind) {
         addr = (uint16_t)(ra->getval().v.bv); 
     }
     else {
-        addr = _get_addr16(tkn, addr_ind);
+        addr = cmd_get_addr16(tkn, use_b_ub, addr_ind);
         if (*addr_ind == ADDR_INVALID)
             goto FINALLY_;
         if (*addr_ind == ADDR_REGPAIR || *addr_ind == ADDR_IND_WORD)
@@ -495,7 +436,7 @@ static void _prn_mem_hdr(int sv, int ind, int pad, bool ia, bool f3) {
     SHPF(dcm_sps(ind));
     for (i = 0; i < 16; i++) {
         v = ((sv + i) % 16);
-        num_valstr_nb(buf, v, RS_BYTE, true);
+        num_valstr_nb(buf, v, RS_BYTE, _uc);
         if (lp) SHPS(dcm_sps(lp));
         SHPF("%s%s", buf, dcm_sps(pad));
     }
@@ -537,42 +478,42 @@ static const char* _regallstr() {
     }
     len -= pad;
     cp = pad;
-    num_valstr_nb(_prnbuf+cp, rega_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp +=pad;
-    num_valstr_nb(_prnbuf+cp, regb_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regc_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regd_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, rege_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regh_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regl_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regf_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += (pad + 4);
-    num_valstr_nb(_prnbuf+cp, regax_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regbx_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regcx_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regdx_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regex_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, reghx_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, reglx_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf+cp, regfx_gv(), RS_BYTE, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, rega_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp +=pad;
+    num_valstr_nb(cmd_prnbuf+cp, regb_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regc_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regd_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, rege_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regh_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regl_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regf_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += (pad + 4);
+    num_valstr_nb(cmd_prnbuf+cp, regax_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regbx_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regcx_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regdx_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regex_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, reghx_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, reglx_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf+cp, regfx_gv(), RS_BYTE, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
     // put the nbase back (in case we changed it)
     nbase_set(nb);
 
-    return _prnbuf;
+    return cmd_prnbuf;
 }
 
 static const char* _regallwstr() {
@@ -595,47 +536,47 @@ static const char* _regallwstr() {
     }
     len -= pad;
     cp = pad;
-    num_valstr_nb(_prnbuf + cp, regix_gv(), RS_WORD, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf + cp, regiy_gv(), RS_WORD, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf + cp, regpc_gv(), RS_WORD, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
-    num_valstr_nb(_prnbuf + cp, regsp_gv(), RS_WORD, true);
-    cp += len; _prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf + cp, regix_gv(), RS_WORD, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf + cp, regiy_gv(), RS_WORD, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf + cp, regpc_gv(), RS_WORD, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
+    num_valstr_nb(cmd_prnbuf + cp, regsp_gv(), RS_WORD, _uc);
+    cp += len; cmd_prnbuf[cp] = sp; cp += pad;
     // put the nbase back (in case we changed it)
     nbase_set(nb);
 
-    return _prnbuf;
+    return cmd_prnbuf;
 }
 
-static void _shell_inv_arg(const char* arg, const char* rsn) {
-    shell_printferr(dcm_invalid_arg);
+void cmd_inv_arg(const char* arg, const char* rsn) {
+    PRNERR(dcm_invalid_arg);
     if (arg)
-        shell_printferr(": '%s'", arg);
+        PRNERR(": '%s'", arg);
     if (rsn)
-        shell_printferr(" %s", rsn);
-    shell_putc(nl);
+        PRNERR(" %s", rsn);
+    SHPC(nl);
 }
 
-static void _shell_inv_arg_at(int i, const char* rsn) {
-    shell_printferr(dcm_invalid_arg);
-    shell_printferr(" #%d", i);
+void cmd_inv_arg_at(int i, const char* rsn) {
+    PRNERR(dcm_invalid_arg);
+    PRNERR(" #%d", i);
     if (rsn)
-        shell_printferr(" %s", rsn);
-    shell_putc(nl);
+        PRNERR(" %s", rsn);
+    SHPC(nl);
 }
 
-static void _shell_inv_arg_rsn(const char* rsn) {
-    shell_printferr(dcm_invalid_arg);
+void cmd_inv_arg_rsn(const char* rsn) {
+    PRNERR(dcm_invalid_arg);
     if (rsn)
-        shell_printferr(" %s", rsn);
-    shell_putc(nl);
+        PRNERR(" %s", rsn);
+    SHPC(nl);
 }
 
-static void _shell_inv_dest() {
-    shell_printferr(dcm_invalid_dest);
-    shell_putc(nl);
+void cmd_inv_dest() {
+    PRNERR(dcm_invalid_dest);
+    SHPC(nl);
 }
 
 
@@ -649,7 +590,7 @@ static void _handle_dm_getregs(cmt_msg_t* msg) {
 }
 
 static void _handle_dm_putregs(cmt_msg_t* msg) {
-    shell_printf("\nRegisters Sent\n");
+    SHPF("\nRegisters Sent\n");
     shell_prompt_again();
 }
 
@@ -760,10 +701,10 @@ static int _exec_dm_simulate(int argc, char** argv, const char* unparsed) {
     volatile const dmc_cmd_op_t* cop = dmc_op_current();
     volatile const dmc_cmd_op_t* col = dmc_op_last();
     if (cip) {
-        shell_printf(" DM current operation: %02X  state: %02X\n", (uint8_t)cop->cmd, (uint8_t)cop->state);
+        SHPF(" DM current operation: %02X  state: %02X\n", (uint8_t)cop->cmd, (uint8_t)cop->state);
     }
-    shell_printf(" DM last operation   : %02X  state: %02X\n", (uint8_t)col->cmd, (uint8_t)col->state);
-    shell_putc('\n');
+    SHPF(" DM last operation   : %02X  state: %02X\n", (uint8_t)col->cmd, (uint8_t)col->state);
+    SHPC('\n');
     return (retval);
 }
 
@@ -771,10 +712,10 @@ static void _dmver_c(cmt_msg_t* msg) {
     // msg data v32_vp.val  is DMC_COS_COMPLETED|DMC_COS_CANCELLED
     //                .vptr is string value
     if (msg->data.v32_vp.val.v32 == DMC_COS_COMPLETED) {
-        shell_printf("DM Version: %s\n", (const char*)msg->data.v32_vp.vptr);
+        SHPF("DM Version: %s\n", (const char*)msg->data.v32_vp.vptr);
     }
     else {
-        shell_printf("DM Version Get - Operation not completed\n");
+        SHPF("DM Version Get - Operation not completed\n");
     }
     dc_prompt_en(true);
     shell_prompt_again();
@@ -817,7 +758,7 @@ static int _exec_s2test(int argc, char** argv, const char* unparsed) {
     if (argc > 1) {
         v = bool_from_str(argv[1]);
         const char* vstr = (v ? "=>2\e[?1049h" : "=>1\e[?1049l");
-        shell_printf("Screen: %s\n", vstr);
+        SHPF("Screen: %s\n", vstr);
     }
 
     return (retval);
@@ -853,7 +794,7 @@ static int _exec_dec(int argc, char** argv, const char* unparsed) {
     // First argument is the destination
     const regaccess_t* dest = z80_ra_for_token(*argv); // ZZZ expand to memory and user vars
     if (!dest) {
-        _shell_inv_dest();
+        cmd_inv_dest();
         retval = -1;
         goto FINALLY_;
     }
@@ -866,11 +807,11 @@ static int _exec_dec(int argc, char** argv, const char* unparsed) {
         decval = _val_provider(*argv, dval.sz, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg(NULL, dcm_size);
+                cmd_inv_arg(NULL, dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg(NULL, NULL);
+            cmd_inv_arg(NULL, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -880,8 +821,8 @@ static int _exec_dec(int argc, char** argv, const char* unparsed) {
     dv -= decval;
     __setval(&dval, dv);
     dest->setval(&dval);
-    num_valstr_nb(_prnbuf, dv, dval.sz, true);
-    SHPF("%s: %s\n", dest->name, _prnbuf);
+    num_valstr_nb(cmd_prnbuf, dv, dval.sz, _uc);
+    SHPF("%s: %s\n", dest->name, cmd_prnbuf);
 FINALLY_:
     return (retval);
 }
@@ -908,7 +849,7 @@ static int _exec_dasm(int argc, char** argv, const char* unparsed) {
             valstatus_t status;
             uint32_t v = _val_provider(*argv, RS_WORD, &status);
             if (status != VP_OK) {
-                _shell_inv_arg_rsn(dcm_loc);
+                cmd_inv_arg_rsn(dcm_loc);
                 retval = 1;
                 goto FINALLY_;
             }
@@ -921,7 +862,7 @@ static int _exec_dasm(int argc, char** argv, const char* unparsed) {
         valstatus_t status;
         uint32_t v = _val_provider(*argv, RS_WORD, &status);
         if (status != VP_OK) {
-            _shell_inv_arg_rsn(dcm_count);
+            cmd_inv_arg_rsn(dcm_count);
             retval = 2;
             goto FINALLY_;
         }
@@ -958,8 +899,8 @@ static void _dump_c(cmt_msg_t* msg) {
         if ((paddr & 0x000F) == 0) {
             // Time for a new line
             SHPC(nl);
-            num_valstr_nb(_prnbuf, paddr, RS_WORD, true);
-            SHPF("%s ", _prnbuf);
+            num_valstr_nb(cmd_prnbuf, paddr, RS_WORD, _uc);
+            SHPF("%s ", cmd_prnbuf);
             // Pad with blank values if needed
             while (paddr < addr) {
                 SHPS(dcm_sps(bvpad));
@@ -970,8 +911,8 @@ static void _dump_c(cmt_msg_t* msg) {
             }
         }
         v = *vbuf++;
-        num_valstr_nb(_prnbuf, v, RS_BYTE, true);
-        SHPF("%s ", _prnbuf);
+        num_valstr_nb(cmd_prnbuf, v, RS_BYTE, _uc);
+        SHPF("%s ", cmd_prnbuf);
         if (showascii) {
             uint8_t c = (v < sp || (v > 0x7E) ? dot : (uint8_t)v);
             int abufndx = (paddr & 0x000F);
@@ -1021,7 +962,7 @@ static int _exec_dump(int argc, char** argv, const char* unparsed) {
             valstatus_t status;
             uint32_t v = _val_provider(*argv, RS_WORD, &status);
             if (status != VP_OK) {
-                _shell_inv_arg_rsn(dcm_loc);
+                cmd_inv_arg_rsn(dcm_loc);
                 retval = 1;
                 goto FINALLY_;
             }
@@ -1034,7 +975,7 @@ static int _exec_dump(int argc, char** argv, const char* unparsed) {
         valstatus_t status;
         uint32_t v = _val_provider(*argv, RS_WORD, &status);
         if (status != VP_OK) {
-            _shell_inv_arg_rsn(dcm_count);
+            cmd_inv_arg_rsn(dcm_count);
             retval = 2;
             goto FINALLY_;
         }
@@ -1076,8 +1017,8 @@ static void _dumpa_c(cmt_msg_t* msg) {
         if ((paddr & 0x000F) == 0) {
             // Time for a new line
             SHPC(nl);
-            num_valstr_nb(_prnbuf, paddr, RS_WORD, true);
-            SHPF("%s ", _prnbuf);
+            num_valstr_nb(cmd_prnbuf, paddr, RS_WORD, _uc);
+            SHPF("%s ", cmd_prnbuf);
             // Pad with blank values if needed
             while (paddr < addr) {
                 SHPS(dcm_sps(bvpad));
@@ -1130,7 +1071,7 @@ static int _exec_dumpa(int argc, char** argv, const char* unparsed) {
             valstatus_t status;
             uint32_t v = _val_provider(*argv, RS_WORD, &status);
             if (status != VP_OK) {
-                _shell_inv_arg_rsn(dcm_loc);
+                cmd_inv_arg_rsn(dcm_loc);
                 retval = 1;
                 goto FINALLY_;
             }
@@ -1143,7 +1084,7 @@ static int _exec_dumpa(int argc, char** argv, const char* unparsed) {
         valstatus_t status;
         uint32_t v = _val_provider(*argv, RS_WORD, &status);
         if (status != VP_OK) {
-            _shell_inv_arg_rsn(dcm_count);
+            cmd_inv_arg_rsn(dcm_count);
             retval = 2;
             goto FINALLY_;
         }
@@ -1175,10 +1116,10 @@ static void _exam_c(cmt_msg_t* msg) {
         value = (uint16_t)(buf[0]);
     }
     if (addr_ind != ADDR_ABS) SHPC(at);
-    num_valstr_nb(_prnbuf, addr, RS_WORD, true);
-    SHPS(_prnbuf);
-    num_valstr_nb(_prnbuf, value, sz, true);
-    SHPF(" = %s", _prnbuf);
+    num_valstr_nb(cmd_prnbuf, addr, RS_WORD, _uc);
+    SHPS(cmd_prnbuf);
+    num_valstr_nb(cmd_prnbuf, value, sz, _uc);
+    SHPF(" = %s", cmd_prnbuf);
     SHPC(nl);
     dc_prompt_en(true);
     shell_prompt_again();
@@ -1204,16 +1145,16 @@ static int _exec_examine(int argc, char** argv, const char* unparsed) {
         name = reg->name;
         sz = zv.sz;
         value = (sz == RS_BYTE ? zv.v.bv : zv.v.wv);
-        num_valstr_nb(_prnbuf, value, sz, true);
-        SHPF("REG %s = %s", name, _prnbuf);
+        num_valstr_nb(cmd_prnbuf, value, sz, _uc);
+        SHPF("REG %s = %s", name, cmd_prnbuf);
         SHPC(nl);
         goto FINALLY_;
     }
     // It wasn't a register, try to get an address
     addr_ind_t addr_ind;
-    uint16_t addr = _get_addr16(*argv, &addr_ind);
+    uint16_t addr = cmd_get_addr16(*argv, false, &addr_ind);
     if (addr_ind == ADDR_INVALID) {
-        _shell_inv_arg_rsn(dcm_addr);
+        cmd_inv_arg_rsn(dcm_addr);
         retval = -2;
         goto FINALLY_;
     }
@@ -1233,7 +1174,12 @@ FINALLY_:
 }
 
 static void _go_c(cmt_msg_t* msg) {
-    shell_printf("%s\n", dmm_running);
+    if (msg->data.v32_vp.val.v32u == (uint32_t)DMC_COD_ERROR) {
+        PRNERR("Error trying to run Target.");
+    }
+    else {
+        SHPF("%s\n", dmm_running);
+    }
     dc_prompt_en(true);
     shell_prompt_again();
 }
@@ -1251,11 +1197,11 @@ static int _exec_go(int argc, char** argv, const char* unparsed) {
         zregWv_t pc = _val_provider(*argv, RS_WORD, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg(NULL, dcm_size);
+                cmd_inv_arg(NULL, dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg(NULL, NULL);
+            cmd_inv_arg(NULL, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -1281,10 +1227,10 @@ static void _in_c(cmt_msg_t* msg) {
         sz = RS_BYTE;
     }
     value = (uint16_t)(buf[0]);
-    num_valstr_nb(_prnbuf, addr, sz, true);
-    SHPS(_prnbuf);
-    num_valstr_nb(_prnbuf, value, RS_BYTE, true);
-    SHPF(" = %s", _prnbuf);
+    num_valstr_nb(cmd_prnbuf, addr, sz, _uc);
+    SHPS(cmd_prnbuf);
+    num_valstr_nb(cmd_prnbuf, value, RS_BYTE, _uc);
+    SHPF(" = %s", cmd_prnbuf);
     SHPC(nl);
     dc_prompt_en(true);
     shell_prompt_again();
@@ -1299,9 +1245,9 @@ static int _exec_in(int argc, char** argv, const char* unparsed) {
     }
     // Argument is the port.
     addr_ind_t addr_ind;
-    uint16_t addr = _get_port_addr(*argv, &addr_ind);
+    uint16_t addr = cmd_get_port_addr(*argv, true, &addr_ind);
     if (addr_ind == ADDR_INVALID) {
-        _shell_inv_arg_rsn(dcm_addr);
+        cmd_inv_arg_rsn(dcm_addr);
         retval = -2;
         goto FINALLY_;
     }
@@ -1326,7 +1272,7 @@ static int _exec_inc(int argc, char** argv, const char* unparsed) {
     // First argument is the destination
     const regaccess_t* dest = z80_ra_for_token(*argv); // ZZZ expand to memory and user vars
     if (!dest) {
-        _shell_inv_dest();
+        cmd_inv_dest();
         retval = -1;
         goto FINALLY_;
     }
@@ -1339,11 +1285,11 @@ static int _exec_inc(int argc, char** argv, const char* unparsed) {
         decval = _val_provider(*argv, dval.sz, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg(NULL, dcm_size);
+                cmd_inv_arg(NULL, dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg(NULL, NULL);
+            cmd_inv_arg(NULL, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -1353,8 +1299,8 @@ static int _exec_inc(int argc, char** argv, const char* unparsed) {
     dv += decval;
     __setval(&dval, dv);
     dest->setval(&dval);
-    num_valstr_nb(_prnbuf, dv, dval.sz, true);
-    SHPF("%s: %s\n", dest->name, _prnbuf);
+    num_valstr_nb(cmd_prnbuf, dv, dval.sz, _uc);
+    SHPF("%s: %s\n", dest->name, cmd_prnbuf);
 FINALLY_:
     return (retval);
 }
@@ -1377,18 +1323,18 @@ static int _exec_load(int argc, char** argv, const char* unparsed) {
         // It is a register, check that there is only 1 more argument (the value)
         argc--; argv++; // Move past the destination
         if (argc > 1) {
-            _shell_inv_arg_rsn(dcm_invalid_argtm);
+            cmd_inv_arg_rsn(dcm_invalid_argtm);
             return (-1);
         }
         sz = reg->sz;
         srcval = _val_provider(*argv, sz, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg(NULL, dcm_size);
+                cmd_inv_arg(NULL, dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg(NULL, NULL);
+            cmd_inv_arg(NULL, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -1399,9 +1345,9 @@ static int _exec_load(int argc, char** argv, const char* unparsed) {
     }
     // It wasn't a register, try to get an address
     addr_ind_t addr_ind;
-    uint16_t addr = _get_addr16(*argv, &addr_ind);
+    uint16_t addr = cmd_get_addr16(*argv, false, &addr_ind);
     if (addr_ind == ADDR_INVALID) {
-        _shell_inv_arg_rsn(dcm_addr);
+        cmd_inv_arg_rsn(dcm_addr);
         retval = -2;
         goto FINALLY_;
     }
@@ -1414,11 +1360,11 @@ static int _exec_load(int argc, char** argv, const char* unparsed) {
         srcval = _val_provider(*argv, sz, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg_at(cnt+2, dcm_size);
+                cmd_inv_arg_at(cnt+2, dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg_at(cnt+2, NULL);
+            cmd_inv_arg_at(cnt+2, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -1448,9 +1394,9 @@ static int _exec_out(int argc, char** argv, const char* unparsed) {
     // First argument is the port
     // Argument is the port.
     addr_ind_t addr_ind;
-    uint16_t addr = _get_port_addr(*argv, &addr_ind);
+    uint16_t addr = cmd_get_port_addr(*argv, true, &addr_ind);
     if (addr_ind == ADDR_INVALID) {
-        _shell_inv_arg_rsn(dcm_addr);
+        cmd_inv_arg_rsn(dcm_addr);
         retval = -2;
         goto FINALLY_;
     }
@@ -1466,11 +1412,11 @@ static int _exec_out(int argc, char** argv, const char* unparsed) {
         pval = _val_provider(*argv, RS_BYTE, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg_at((cnt + 2), dcm_size);
+                cmd_inv_arg_at((cnt + 2), dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg_at(cnt + 2, NULL);
+            cmd_inv_arg_at(cnt + 2, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -1484,7 +1430,7 @@ FINALLY_:
 }
 
 static void _step_c(cmt_msg_t* msg) {
-    shell_puts("\nSTEP\n");
+    SHPS("\nSTEP\n");
     // We don't expect a SS to take long,
     // so we don't re-enable the prompt and re-prompt.
     // SS Complete will display the CPU registers.
@@ -1503,11 +1449,11 @@ static int _exec_step(int argc, char** argv, const char* unparsed) {
         zregWv_t pc = _val_provider(*argv, RS_WORD, &status);
         if (status != VP_OK) {
             if (status == VP_INV_SIZE) {
-                _shell_inv_arg(NULL, dcm_size);
+                cmd_inv_arg(NULL, dcm_size);
                 retval = -2;
                 goto FINALLY_;
             }
-            _shell_inv_arg(NULL, NULL);
+            cmd_inv_arg(NULL, NULL);
             retval = -3;
             goto FINALLY_;
         }
@@ -1522,7 +1468,7 @@ FINALLY_:
 }
 
 static void _stop_c(cmt_msg_t* msg) {
-    shell_printf("%s\n", dmm_stopped);
+    SHPF("%s\n", dmm_stopped);
     dcc_cpudisp(true);
 }
 static int _exec_stop(int argc, char** argv, const char* unparsed) {
@@ -1533,7 +1479,7 @@ static int _exec_stop(int argc, char** argv, const char* unparsed) {
         return (-1);
     }
     if (dm_get_mode() != DMM_TARGET) {
-        shell_printferr("%s\n", dcm_cmd_inappro);
+        PRNERR("%s\n", dcm_cmd_inappro);
         goto FINALLY_;
     }
     dm_stop(_stop_c);
@@ -1573,8 +1519,8 @@ void dcc_cpudisp(bool prompt_en) {
     SHPF(dcm_sps(18));
     SHPF("F:%s",_flagbits(regf_gv()));
     SHPF(dcm_sps(5));
-    num_valstr_nb(_prnbuf, regi_gv(), RS_BYTE, true);
-    SHPF("I:%s",_prnbuf);
+    num_valstr_nb(cmd_prnbuf, regi_gv(), RS_BYTE, _uc);
+    SHPF("I:%s",cmd_prnbuf);
     SHPF(dcm_sps(5+pad));
     SHPF("F':%s\n\n", _flagbits(regfx_gv()));
     SHPF(dcm_reghdr);
@@ -1596,9 +1542,15 @@ void dcc_cpudisp(bool prompt_en) {
 
 void dcc_set_valprov(val_prvdr_fn fn) {
     _val_provider = (fn ? fn : num_valprovider);
+    brkcmd_set_valprov(_val_provider);
     calc_set_valprov(_val_provider);    // Set the same value provider for calculator
 }
 
+void dcc_set_uppercase(bool uc) {
+    _uc = uc;
+    dc_set_uppercase(uc);
+    brkcmd_set_uppercase(uc);
+}
 
 // ====================================================================
 // Command Entries
@@ -1796,7 +1748,7 @@ const cmd_handler_entry_t cmds_step_entry = {
 };
 const cmd_handler_entry_t cmds_stop_entry = {
     _exec_stop,
-    3,
+    4,
     "stop",
     0,
     "Stop Target execution."
@@ -1809,12 +1761,17 @@ const cmd_handler_entry_t cmds_stop_entry = {
 // ====================================================================
 
 void dccmds_modinit() {
+    if (_modinit_called) {
+        board_panic("!!! dccmds_modinit: Called more than once !!!");
+    }
+    _modinit_called = true;
+
     // Init our settings
     dccfg_clr(&_wcfg);
     dccfg_load(&_gcfg, 0);   // Load the GLOBAL Config
     dccfg_load(&_scfg, 1);   // Load the SAVED Config
     dccfg_overlay(&_wcfg, &_gcfg, &_scfg);
-    dc_uppercase(_wcfg.uc.v.bval);
+    dcc_set_uppercase(_wcfg.uc.v.bval);
     // Register our commands  
     //  DOT (.) Commands  
     cmd_register(&cmds_altscr_entry);
@@ -1845,6 +1802,7 @@ void dccmds_modinit() {
     //
     // initialize the rest of the commands that we make available.
     //
+    brkcmd_modinit();
     calccmds_modinit();
     dbusccmds_modinit();
     numcmds_modinit();

@@ -36,6 +36,8 @@ static volatile bool _modinit_called;
 
 static volatile bool _dm_alive;             // The Debug Monitor is Alive
 static volatile bool _tgt_is_sbc;           // The Target is the Single-Board-Computer
+static volatile bool _tgt_was_intruptd;     // The Target was running when ATTN received
+static volatile bool _dm_brk_spec_needed;   // The DM has indicated that the Break Spec needs to be sent
 static volatile dmc_cmd_op_t _cmd_last;     // The last command operation (for debugging)
 static volatile dmc_cmd_op_t* _cmd_op;      // The command operation to perform/in-process
 static volatile dmc_cmd_op_t _cmd_op_cannop;    // Command Operation with NOP to use for cancelled operations
@@ -155,10 +157,12 @@ static ctrl_hdlr_action_t _ctrl_wr_hdlr(uint8_t v) {
         handled = CHA_WRITE_HANDLED;
         _dm_alive = true;
         // Mask the SBC bit out (other status values might include it - those three are guaranteed to)
-        dm_stat_val_t dms = (dm_stat_val_t)(v & ~DMSTATSBC_M);
-        // IDLE, READING COMMAND, and COMMAND DONE include the SBC status bit
+        dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTINTR_M | DMSTATSBC_M));
+        // IDLE, READING COMMAND, and COMMAND DONE include the additional status bits
         if (dms == DMIDLE || dms == DMOKCMDRD || dms == DMOPDONE) {
             _tgt_is_sbc = ((v & DMSTATSBC_M) != 0); // Assure that it's a BOOL
+            _tgt_was_intruptd = ((v & DMTGTINTR_M) != 0);
+            _dm_brk_spec_needed = ((v & DMSTATCFG_M) != 0);
         }
         if (dms == DMOKCMDRD) {
             handled = CHA_WRITE_HANDLED_CLR_ATTN;
@@ -347,9 +351,16 @@ uint8_t dmc_op_request(dmc_cmd_op_t* cmdop) {
     return (0);
 }
 
+bool dmc_brks_needed() {
+    return _dm_brk_spec_needed;
+}
 
 bool dmc_tgt_is_sbc() {
     return _tgt_is_sbc;
+}
+
+bool dmc_tgt_was_interrupted() {
+    return _tgt_was_intruptd;
 }
 
 // ====================================================================
@@ -361,6 +372,8 @@ int dmcomm_modinit() {
         board_panic("!!! dmcomm_modinit: Called more than once !!!");
     }
     _modinit_called = true;
+
+    _dm_brk_spec_needed = true; // At init, indicate that the DM needs the Breaks Spec
 
     cmt_msg_hdlr_add(MSG0_DBUS_DREAD_XFER_DONE, _handle_dbus_xfer_done);
     cmt_msg_hdlr_add(MSG0_DBUS_DWRITE_XFER_DONE, _handle_dbus_xfer_done);

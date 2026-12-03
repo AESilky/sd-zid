@@ -13,6 +13,31 @@ extern "C" {
 #include "num_t.h"
 
 #include <stdbool.h>
+#include <stdint.h>
+
+typedef enum ADDR_IND_ {
+    ADDR_INVALID = 0,    /* Invalid token for address value                      */
+    ADDR_ABS,               /* Absolute number value                                */
+    ADDR_REG,               /* Address from 8-bit register                          */
+    ADDR_REGPAIR,           /* Registers Pair value                                 */
+    ADDR_IND_BYTE,          /* Indirect byte (via either number or reg-pair: '[')   */
+    ADDR_IND_WORD,          /* Indirect word (via either number or reg-pair: '{')   */
+    ADDR_IND,               /* Indirect number or reg-pair: '(')                    */
+    ADDR_UPPERB             /* Port address used B for upper byte                   */
+} addr_ind_t;
+
+
+extern uint16_t cmd_get_addr16(const char* tkn, bool use_b_ub, addr_ind_t* addr_ind);
+
+extern uint16_t cmd_get_port_addr(const char* tkn, bool use_b_ub, addr_ind_t* addr_ind);
+
+extern void cmd_inv_arg(const char* arg, const char* rsn);
+
+extern void cmd_inv_arg_at(int i, const char* rsn);
+
+extern void cmd_inv_arg_rsn(const char* rsn);
+
+extern void cmd_inv_dest();
 
 /**
  * @brief Display the CPU (Z80) registers
@@ -36,6 +61,15 @@ extern void dcc_cpudisp(bool prompt_en);
  * 
  */
 extern void dcc_set_valprov(val_prvdr_fn fn);
+
+/**
+ * @brief Set whether hex values should be printed in uppercase.
+ * @ingroup dc
+ * 
+ * 
+ * @param uc True for Uppercase
+ */
+extern void dcc_set_uppercase(bool uc);
 
 extern void dccmds_modinit();
 

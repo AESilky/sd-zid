@@ -377,3 +377,39 @@ unsigned int uint_from_str(const char* str, bool* success) {
 
     return (retval);
 }
+
+
+// Helper to accumulate Fletcher-16 over a byte span
+static void fletcher16_update(uint16_t* sum1, uint16_t* sum2, const uint8_t* data, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        *sum1 = (*sum1 + data[i]) % 255;
+        *sum2 = (*sum2 + *sum1) % 255;
+    }
+}
+
+// Compute checksum over [magic, buflen] + payload[0..buflen-1]
+uint16_t vblk_calc_fletcher16(const vblock_t* vb) {
+    uint16_t sum1 = 0;
+    uint16_t sum2 = 0;
+    // Hash magic and buflen (bytes 0 and 1)
+    fletcher16_update(&sum1, &sum2, (const uint8_t*)vb, offsetof(vblock_t, fletcher16));
+    // Hash the variable payload starting at offset 4
+    fletcher16_update(&sum1, &sum2, vb->payload, vb->buflen);
+
+    return (sum2 << 8) | sum1;
+}
+
+// Seal any concrete vbuf structure before transmission
+void vblk_seal(vblock_t* vb, uint8_t magic, uint8_t payload_len) {
+    vb->magic = magic;
+    vb->buflen = payload_len;
+    vb->fletcher16 = vblk_calc_fletcher16(vb);
+}
+
+// Validate any concrete vbuf structure upon receipt
+bool vblk_verify(const vblock_t* vb, uint8_t expected_magic) {
+    if (vb->magic != expected_magic) {
+        return false;
+    }
+    return vb->fletcher16 == vblk_calc_fletcher16(vb);
+}

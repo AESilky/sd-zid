@@ -12,6 +12,8 @@
 #define DC_H_
 
 #include "cmt_t.h"
+#include "dmcmdstat.h"
+#include "dmcomm_t.h"
 #include "num_t.h"
 #include "util.h"
 #include "z80reg.h"
@@ -19,6 +21,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef struct DMBRKCHNGVB_ {
+    brkcfg_vblk_t brk_vblk;
+    bool dirty;
+} dm_brkcfg_vb_t;
 
 #define PAGE_MASK 0x000000FF
 #define ONEK_MASK 0x000003FF
@@ -45,6 +51,28 @@ typedef struct DM_MP_OPBUF {
  * @return const char* The banner
  */
 extern const volatile char* dc_banner();
+
+/**
+ * @brief Get the shared DM Breakpoint Specification.
+ * @ingroup debugcontrol
+ * 
+ * Contains the specification for all breakpoints sent to the DM.
+ * 
+ * @return volatile* Breakpoint Spec within a Verify Block w/dirty flag
+ */
+extern volatile dm_brkcfg_vb_t* dc_brk_spec_get();
+
+static inline void dc_brkcfg_seal(volatile brkcfg_vblk_t* brk_spec) {
+    vblk_seal((vblock_t*)brk_spec, VBLOCK_MAGIC, sizeof(brk_spec->brks_spec));
+}
+
+static inline bool dc_brkcfg_verify(const volatile brkcfg_vblk_t* brk_spec) {
+    // Also confirm the received length matches the expected struct size
+    if (brk_spec->buflen != sizeof(brk_spec->brks_spec)) {
+        return false;
+    }
+    return vblk_verify((const vblock_t*)brk_spec, VBLOCK_MAGIC);
+}
 
 /**
  * @brief Get the Memory/Port Operation Buffer.
@@ -96,7 +124,7 @@ extern bool dc_prompt_en(bool enbl);
  * 
  * @param uc True for uppercase operation
  */
-extern void dc_uppercase(bool uc);
+extern void dc_set_uppercase(bool uc);
 
 /**
  * @brief Use the Debugger's or Target's memory and ports for get/put operations
