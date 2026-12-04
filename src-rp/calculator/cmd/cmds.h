@@ -17,6 +17,21 @@ extern "C" {
 extern const uint32_t* _calc_result;
 
 /**
+ * @brief Value provider that can provide Calculator Storage Register values.
+ * @ingroup calccmd
+ * 
+ * This is intended for internal use by `calc` to expose it externally. This only
+ * supplies values of 'R0' through 'R9', it does not fall back to any other
+ * value provider.
+ * 
+ * @param str 
+ * @param sz 
+ * @param status 
+ * @return uint32_t 
+ */
+extern uint32_t calccmd_valprov(const char* str, repsize_t sz, valstatus_t* status);
+
+/**
  * @brief Set the Value Provider to be used for processing command parameters
  * @ingroup dc
  *

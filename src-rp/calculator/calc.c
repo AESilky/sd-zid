@@ -63,6 +63,11 @@ const uint32_t calc_result() {
     return *_calc_result;
 }
 
+uint32_t calc_valprov(const char* str, repsize_t sz, valstatus_t* status) {
+    // Simple passthrough to the value provider in the calc commands
+    return calccmd_valprov(str, sz, status);
+}
+
 void calc_x_set(uint32_t x) {
     // Call into the CMD implementation.
     calc_setX(x);

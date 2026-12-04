@@ -26,6 +26,17 @@ extern "C" {
 extern const uint32_t calc_result();
 
 /**
+ * Value provider that processes calculator storage register references
+ * '.R0' - '.R9'.
+ *
+ * @param str Token to process
+ * @param sz The desired representation size
+ * @param status Indicator of the ability to process the token
+ * @return uint32_t The resultant value
+ */
+extern uint32_t calc_valprov(const char* str, repsize_t sz, valstatus_t* status);
+
+/**
  * @brief Set the value of the 'X' register in the calculator.
  * @ingroup calculator
  * 

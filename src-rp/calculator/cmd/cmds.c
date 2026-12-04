@@ -14,6 +14,7 @@
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 /** Operation function. @return true:Print result false:No print */
 typedef bool (*op_fn)(void);
@@ -446,6 +447,9 @@ static bool _op_ops() {
     opent_t** opents = (opent_t**)&ops;
     const char* desc;
 
+    shell_puts("Operation and operators similar to the HP-16c.\n");
+    shell_puts(" RPN like: n1 n2 +\n");
+    shell_puts(" Input (values and operations) can span multiple command executions.\n\n");
     while (*opents) {
         if ((*opents)->type == EN_EandD || (*opents)->type == EN_Donly) {
             desc = ((*opents)->desc ? (*opents)->desc : "");    
@@ -734,7 +738,7 @@ static const cmd_handler_entry_t cmds_add_entry = {
     _exec_add,
     3,
     "add",
-    "[num [num] ...]",
+    "[num [num] ...]  ;Add values",
     "Add multiple values or display the last result.\n\
    The result is displayed in decimal, hex, and octal.\n\
    The result is placed in the calculator's X register.\n\
@@ -745,7 +749,7 @@ static const cmd_handler_entry_t cmds_calc_entry = {
     _exec_calc,
     1,
     "calc",
-    "[v|op] ... (\"ops\" to list operators)",
+    "[v|op] ... (\"ops\" to list operators)  ;Programmer's Calculator",
     "Programmer's Calculator in the spirit of the HP-16C.\n\
    RPN using values 'v' and operations 'op'. Value entry and operations\n\
    can span multiple lines/invocations.\n\
@@ -756,7 +760,7 @@ static const cmd_handler_entry_t cmds_sub_entry = {
     _exec_sub,
     3,
     "sub",
-    "[num [num] ...]",
+    "[num [num] ...]  ;Subtract values",
     "Subtract multiple values or display the last result. The values are\n\
    subtracted from the first going from left to right. The result is displayed\n\
    in decimal, hex, and octal.\n\
@@ -786,6 +790,60 @@ void calc_set_valprov(val_prvdr_fn fn) {
 /* Public, but intended to be called by the method exposed by 'calc' */
 void calc_setX(uint32_t x) {
     _setX(x);
+}
+
+uint32_t calccmd_valprov(const char* str, repsize_t sz, valstatus_t* status) {
+    bool set = false;
+    uint32_t v = 0;
+    *status = VP_TOKEN_UNKNOWN;
+
+    if (strlen(str) == 1) {
+        switch (*str) {
+            case 't':
+            case 'T':
+                v = _stk[T];
+                set = true;
+                break;
+            case 'z':
+            case 'Z':
+                v = _stk[Z];
+                set = true;
+                break;
+            case 'y':
+            case 'Y':
+                v = _stk[Y];
+                set = true;
+                break;
+            case 'x':
+            case 'X':
+                v = _stk[X];
+                set = true;
+                break;
+            default:
+                break;
+        }
+    }
+    if (!set && strlen(str) == 2 && (*str == 'r' || *str == 'R') && *(str+1) >= '0' && *(str+1) <= '9') {
+        int n = *(str+1) - '0';
+        v = _reg[n];
+        set = true;
+    }
+    if (set) {
+        switch (sz) {
+            case RS_DWORD:
+            case RS_UNLIMIT:
+                *status = VP_OK;
+                break;
+            case RS_BYTE:
+                *status = (v < 256 ? VP_OK : VP_INV_SIZE);
+                break;
+            case RS_WORD:
+                *status = (v < 0x10000 ? VP_OK : VP_INV_SIZE);
+                break;
+        }
+    }
+
+    return (v);
 }
 
 void calccmds_modinit() {

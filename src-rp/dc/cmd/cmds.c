@@ -630,7 +630,7 @@ static int _exec_dm_cancel(int argc, char** argv, const char* unparsed) {
     }
     dmc_op_cancel();
     SHPS("Any waiting status on a DM operation is cancelled\n (the DM may still perform the operation).\n");
-    dc_prompt_en(true); // Turn the prompt on as a way to restore after a missed operation
+    shell_prompt_en(true); // Turn the prompt on as a way to restore after a missed operation
     return (retval);
 }
 
@@ -717,7 +717,7 @@ static void _dmver_c(cmt_msg_t* msg) {
     else {
         SHPF("DM Version Get - Operation not completed\n");
     }
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 }
 static int _exec_dm_version(int argc, char** argv, const char* unparsed) {
@@ -727,7 +727,7 @@ static int _exec_dm_version(int argc, char** argv, const char* unparsed) {
         cmd_help_display(&cmds_dmver_entry, HELP_INVALID_USAGE);
         return (-1);
     }
-    dc_prompt_en(false);
+    shell_prompt_en(false);
     argv++,argc--;  // Skip the command name
     if (argc > 0) {
         if (stricmp("-f", *argv) == 0) {
@@ -743,7 +743,7 @@ static int _exec_dm_version(int argc, char** argv, const char* unparsed) {
         cmt_exec1_init(&msg, _dmver_c);
         post_core1(&msg);   // Post to our completion so it works the same as '-f'
     }
-    dc_prompt_en(false);
+    shell_prompt_en(false);
     return (retval);
 }
 
@@ -778,7 +778,7 @@ static int _exec_cpu(int argc, char** argv, const char* unparsed) {
         cmd_help_display(&cmds_cpu_entry, HELP_INVALID_USAGE);
         return (-1);
     }
-    dc_prompt_en(false);
+    shell_prompt_en(false);
     dcc_cpudisp(true);
     return (retval);
 }
@@ -830,7 +830,7 @@ FINALLY_:
 static void _dasm_oc(cmddasm_ctx_s* ctx) {
     // Disassembler passes the 'next address'
     _dasm_addr = ctx->caddr;
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 }
 static int _exec_dasm(int argc, char** argv, const char* unparsed) {
@@ -869,7 +869,7 @@ static int _exec_dasm(int argc, char** argv, const char* unparsed) {
         cnt = (uint16_t)v;
     }
     // Past the sources of any errors
-    dc_prompt_en(false);
+    shell_prompt_en(false);
     _disasm(addr, cnt, _wcfg.uc.v.bval, _dasm_oc, (void*)false);
 FINALLY_:
     return retval;
@@ -937,7 +937,7 @@ static void _dump_c(cmt_msg_t* msg) {
     _dump_addr = addr;
     SHPC(nl);
     nbase_set(nbs);     // Put the original base back
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 }
 static int _exec_dump(int argc, char** argv, const char* unparsed) {
@@ -989,7 +989,7 @@ static int _exec_dump(int argc, char** argv, const char* unparsed) {
     dm_mem_get(cnt, _dump_c);
     _addrcnt_vals.addr = addr;
     _addrcnt_vals.cnt = cnt;
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 FINALLY_:
     return retval;
 }
@@ -1051,7 +1051,7 @@ static void _dumpa_c(cmt_msg_t* msg) {
     }
     _dump_addr = addr;
     SHPC(nl);
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
     nbase_set(nbs);
 }
@@ -1096,7 +1096,7 @@ static int _exec_dumpa(int argc, char** argv, const char* unparsed) {
     dm_mem_get(cnt, _dumpa_c);
     _addrcnt_vals.addr = addr;
     _addrcnt_vals.cnt = cnt;
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 FINALLY_:
     return retval;
 }
@@ -1121,7 +1121,7 @@ static void _exam_c(cmt_msg_t* msg) {
     num_valstr_nb(cmd_prnbuf, value, sz, _uc);
     SHPF(" = %s", cmd_prnbuf);
     SHPC(nl);
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 }
 static int _exec_examine(int argc, char** argv, const char* unparsed) {
@@ -1168,7 +1168,7 @@ static int _exec_examine(int argc, char** argv, const char* unparsed) {
     }
     _addrind_vals.addr = addr;
     _addrind_vals.ind = addr_ind;
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 FINALLY_:
     return (retval);
 }
@@ -1180,7 +1180,7 @@ static void _go_c(cmt_msg_t* msg) {
     else {
         SHPF("%s\n", dmm_running);
     }
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 }
 static int _exec_go(int argc, char** argv, const char* unparsed) {
@@ -1210,7 +1210,7 @@ static int _exec_go(int argc, char** argv, const char* unparsed) {
     else {
         dm_go(_go_c);
     }
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 FINALLY_:
     return (retval);
 }
@@ -1232,7 +1232,7 @@ static void _in_c(cmt_msg_t* msg) {
     num_valstr_nb(cmd_prnbuf, value, RS_BYTE, _uc);
     SHPF(" = %s", cmd_prnbuf);
     SHPC(nl);
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 }
 static int _exec_in(int argc, char** argv, const char* unparsed) {
@@ -1256,7 +1256,7 @@ static int _exec_in(int argc, char** argv, const char* unparsed) {
     _addrind_vals.ind = addr_ind;
     dc_mp_opbuf_fill(addr, BYTE);
     dm_port_get(BYTE, _in_c);
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 FINALLY_:
     return retval;
 }
@@ -1462,7 +1462,7 @@ static int _exec_step(int argc, char** argv, const char* unparsed) {
     else {
         dm_step(_step_c);
     }
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 FINALLY_:
     return (retval);
 }
@@ -1482,7 +1482,7 @@ static int _exec_stop(int argc, char** argv, const char* unparsed) {
         PRNERR(" if you say so...\n");
     }
     dm_stop(_stop_c);
-    dc_prompt_en(false);
+    shell_prompt_en(false);
 //FINALLY_:
     return (retval);
 }
@@ -1495,7 +1495,7 @@ static int _exec_stop(int argc, char** argv, const char* unparsed) {
 void _cpudisp_dsm_c(cmddasm_ctx_s* ctx) {
     bool prompt_en = (bool)ctx->data;
     if (prompt_en) {
-        dc_prompt_en(true);
+        shell_prompt_en(true);
         shell_prompt_again();
     }
 }
@@ -1529,11 +1529,11 @@ void dcc_cpudisp(bool prompt_en) {
     nbase_set(nb);
     if (_wcfg.dacpu.v.bval) {
         // The PC address should be disassembled, so disable the prompt
-        dc_prompt_en(false);
+        shell_prompt_en(false);
         _disasm(regpc_gv(), 1, _wcfg.uc.v.bval, _cpudisp_dsm_c, (void*)prompt_en);
     }
     else if (prompt_en) {
-        dc_prompt_en(true);
+        shell_prompt_en(true);
         shell_prompt_again();
     }
 }
@@ -1623,16 +1623,16 @@ const cmd_handler_entry_t cmds_dmver_entry = {
 const cmd_handler_entry_t cmds_cpu_entry = {
     _exec_cpu,
     2,
-    "cpu",
+    "cpu  ;Disaply registers",
     0,
-    "CPU register display"
+    "CPU register display or all registers and flags. Disassembles PC if configured."
 };
 const cmd_handler_entry_t cmds_dec_entry = {
     _exec_dec,
     3,
     "decrement",
-    "dest [val]",
-    "Decrement a destination. Optionally by a value."
+    "dest [val]  ;Decrement register or location",
+    "Decrement a register or memory location (the 'destination'). Optionally by a value."
 };
 const cmd_handler_entry_t cmds_dasm_entry = {
     _exec_dasm,
@@ -1645,7 +1645,7 @@ const cmd_handler_entry_t cmds_disasm_entry = {
     _exec_dasm,
     3,
     "disasm",
-    "[loc [count]]",
+    "[loc [count]]  ;Disassemble",
     "Disassemble memory starting from 'loc' for 'count' statements. Dot (.) can be used\n\
   for the location to allow specifying count while continuing a disassembly.\n\
   The default count is 16 statements."
@@ -1654,7 +1654,7 @@ const cmd_handler_entry_t cmds_dump_entry = {
     _exec_dump,
     1,
     "dump",
-    "[loc [count]]",
+    "[loc [count]]  ;Dump memory",
     "Dump memory starting from 'loc' for 'count' bytes. Dot (.) can be used\n\
   for the location to allow specifying count while continuing a dump.\n\
   Minus (-) can be used to back up one page.\n\
@@ -1666,7 +1666,7 @@ const cmd_handler_entry_t cmds_dumpa_entry = {
     _exec_dumpa,
     2,
     "dascii",
-    "[loc [count]]",
+    "[loc [count]]  ;Dump as ASCII",
     "Dump memory in ASCII starting from 'loc' for 'count' bytes.\n\
   The dump shows ASCII characters and control codes (mnemonics).\n\
   The argument usage is the same as the DUMP command.\n\
@@ -1676,14 +1676,14 @@ const cmd_handler_entry_t cmds_examine_entry = {
     _exec_examine,
     1,
     "examine",
-    "reg/loc",
-    "Examine the value of a register or location."
+    "reg/loc  ;Examine a register or location",
+    "Examine the value of a register or memory location."
 };
 const cmd_handler_entry_t cmds_go_entry = {
     _exec_go,
     1,
     "go",
-    "[pc]",
+    "[pc]  ;Run the target",
     "Run the target, optionally specifying a starting PC."
 };
 const cmd_handler_entry_t cmds_kill_entry = {
@@ -1704,7 +1704,7 @@ const cmd_handler_entry_t cmds_in_entry = {
     _exec_in,
     1,
     "in",
-    "port",
+    "port  ;Input from a port",
     "Input a value (byte) from a port.\n\
   If 'port' is specified as a word value that value will be used\n\
   as the address. If 'port' is specified as a byte value, the current\n\
@@ -1715,14 +1715,14 @@ const cmd_handler_entry_t cmds_inc_entry = {
     _exec_inc,
     3,
     "increment",
-    "dest [val]",
-    "Increment a destination. Optionally by a value."
+    "dest [val]  ;Increment a register or memory",
+    "Increment a register or memory location (the 'destination'). Optionally by a value."
 };
 const cmd_handler_entry_t cmds_load_entry = {
     _exec_load,
     1,
     "load",
-    "dest val [val ...]",
+    "dest val [val ...]  ;Load a register or memory",
     "Load a destination with a value.\n\
   If 'dest' is a memory location multiple values can be provided.\n\
   Multiple values are stored in consecutive locations."
@@ -1731,7 +1731,7 @@ const cmd_handler_entry_t cmds_out_entry = {
     _exec_out,
     1,
     "out",
-    "port val [val ...]",
+    "port val [val ...]  ;Output to a port",
     "Output a value (byte) to a port.\n\
   If 'port' is specified as a word value that value will be used.\n\
   If 'port' is specified as a byte value, the current value of the\n\
@@ -1742,7 +1742,7 @@ const cmd_handler_entry_t cmds_step_entry = {
     _exec_step,
     1,
     "step",
-    "[pc]",
+    "[pc]  ;Single-Step",
     "Single-Step the target, optionally specifying a starting PC."
 };
 const cmd_handler_entry_t cmds_stop_entry = {

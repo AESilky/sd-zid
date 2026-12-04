@@ -111,7 +111,6 @@ stall_on_done:
 .program unxpctd_data_op
 .clock_div 1.0                      ; Run at full speed
 .mov_status irq set DBUS_DIR_OUT    ; `DBUS_DIR_OUT` (6) Set by MSEL_OPMGR
-.side_set 1 opt                     ;   Side-set used for logic-analyzer
 ;
 ; DATA Port IN/OUT - DMA reads/writes data from/to PIO-SM
 ;
@@ -122,14 +121,14 @@ stall_on_done:
 PUBLIC start:
 .wrap_target
     wait    THEN_CLR irq OPMGR_DATA_TRG side 0; Wait for the DBUS SM to wake us
-    mov     x,status              side 1; WR flag into X
+    mov     x,status                    ; WR flag into X
     jmp     !x data_in
 data_out:
-    irq     wait DATA_RD_OP_CIRQ  side 0; Signal the CPU that there was a Host RD
-    jmp     start                 side 1
+    irq     wait DATA_RD_OP_CIRQ        ; Signal the CPU that there was a Host RD
+    jmp     start
 data_in:
-    irq     wait DATA_WR_OP_CIRQ  side 0; Signal the CPU that there was a Host WR
-    nop                           side 1
+    irq     wait DATA_WR_OP_CIRQ        ; Signal the CPU that there was a Host WR
+    nop
 .wrap
 
 
@@ -149,16 +148,15 @@ data_in:
 ; Assigned to PIO2 SM0
 .program op_dbus
 .clock_div 1.0                      ; Run at full speed
-.side_set 1 opt                     ;   Side-set used for logic-analyzer
 .mov_status irq set DBUS_DIR_OUT    ; `DBUS_DIR_OUT` (6) Set by MSEL_OPMGR
 .out 8                              ; 8-bits out - for Pin Direction Control (pindirs)
 PUBLIC start:
 .wrap_target
     irq     clear DBUS_DIR_OUT                          ; Set flag to DIR IN
-    mov     pindirs,null                side 0       [7]; Data Bus to Input
+    mov     pindirs,null                             [7]; Data Bus to Input
     wait    THEN_CLR irq DIR_TRG                        ; Wait for trigger
     ; We are triggered
-    mov     x, status                   side 1          ; Move WR flag into X
+    mov     x, status                                   ; Move WR flag into X
     jmp     !x,in_op                                    ; RD High is Host writing, DBUS IN is correct 
     ; change the DBUS to OUT
 out_op:
@@ -173,9 +171,8 @@ stall_on_done:
 
 ; Assigned to PIO2 SM1
 .program ctrl_op_in
-.clock_div 1.0                      ; Run at full speed
-.side_set 1 opt                     ;   Side-set used for logic-analyzer
-.fifo txput                         ; TXFIFO and PUT to REGISTERS
+.clock_div 1.0                          ; Run at full speed
+.fifo txput                             ; TXFIFO and PUT to REGISTERS
 .in 8 left
 ;
 ; CTRL Port IN - CPU gets data
@@ -186,11 +183,11 @@ stall_on_done:
 ;
 PUBLIC start:
 .wrap_target
-    wait    THEN_CLR irq CTRL_IN_TRG side 0 [7]; Wait for the ModSel SM to wake us
+    wait    THEN_CLR irq CTRL_IN_TRG [7]; Wait for the ModSel SM to wake us
 data_in:
-    in      pins,8                side 1; read data from the bus
-    mov     rxfifo[DATA_SLOT],isr side 0; put data in register slot
-    irq     wait CTRL_READY_CIRQ  side 1; tell CPU data is available
+    in      pins,8                      ; read data from the bus
+    mov     rxfifo[DATA_SLOT],isr       ; put data in register slot
+    irq     wait CTRL_READY_CIRQ        ; tell CPU data is available
 done:
     irq     DBUS_DONE                   ; Releases DBUS SM
 .wrap
@@ -198,9 +195,8 @@ done:
 
 ; Assigned to PIO2 SM2
 .program ctrl_op_out
-.clock_div 1.0                      ; Run at full speed
-.side_set 1 opt                     ;   Side-set used for logic-analyzer
-.fifo txget                         ; TXFIFO and GET from REGISTERS
+.clock_div 1.0                          ; Run at full speed
+.fifo txget                             ; TXFIFO and GET from REGISTERS
 .out 8
 ;
 ; CTRL Port OUT - CPU puts data
@@ -213,9 +209,9 @@ PUBLIC start:
 .wrap_target
     wait    THEN_CLR irq CTRL_OUT_TRG side 0; Wait for the DBUS SM to wake us
 data_out:
-    irq     wait CTRL_NEEDED_CIRQ side 1; tell CPU that we need data
-    mov     osr,rxfifo[DATA_SLOT] side 0; get data from register slot
-    out     pins,8                side 1 [7]; read data from the bus (provide hold time)
+    irq     wait CTRL_NEEDED_CIRQ       ; tell CPU that we need data
+    mov     osr,rxfifo[DATA_SLOT]       ; get data from register slot
+    out     pins,8                   [7]; read data from the bus (provide hold time)
 done:
     irq     DBUS_DONE                   ; Releases DBUS SM
 .wrap
@@ -223,9 +219,8 @@ done:
 
 ; Assigned to PIO2 SM3
 .program data_op
-.clock_div 1.0                      ; Run at full speed
-.side_set 1 opt                     ;   Side-set used for logic-analyzer
-.mov_status irq set DBUS_DIR_OUT    ; `DBUS_DIR_OUT` (6) Set by MSEL_OPMGR
+.clock_div 1.0                          ; Run at full speed
+.mov_status irq set DBUS_DIR_OUT        ; `DBUS_DIR_OUT` (6) Set by MSEL_OPMGR
 .fifo txrx
 .in 8 left
 .out 8 right
@@ -238,8 +233,8 @@ done:
 ;
 PUBLIC start:
 .wrap_target
-    wait    THEN_CLR irq DATA_OP_TRG side 0 ; Wait for the DBUS SM to wake us
-    mov     x,status                 side 1 ; WR flag into X
+    wait    THEN_CLR irq DATA_OP_TRG    ; Wait for the DBUS SM to wake us
+    mov     x,status                    ; WR flag into X
     jmp     !x data_in
 data_out:
     pull    noblock                     ; assume the DMA is much faster than the Z80 ops

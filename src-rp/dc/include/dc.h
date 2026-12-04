@@ -108,16 +108,6 @@ static volatile inline dm_mp_opbuf_t* dc_mp_opbuf_fill(uint16_t addr, uint8_t cn
 }
 
 /**
- * @brief Enable or Disable the prompt.
- * @ingroup debugcontrol
- * 
- * 
- * @param enbl True=enable, False=disable
- * @return bool Previous value
- */
-extern bool dc_prompt_en(bool enbl);
-
-/**
  * @brief Set Uppercase operation.
  * @ingroup debugcontrol
  * 
@@ -338,7 +328,7 @@ extern void dm_ver_get(msg_handler_fn on_cmplt1);
  * @param status Indicator of the ability to process the token
  * @return uint32_t The resultant value
  */
-uint32_t reg_num_valprov(const char* str, repsize_t sz, valstatus_t* status);
+extern uint32_t reg_num_valprov(const char* str, repsize_t sz, valstatus_t* status);
 
 /**
  * @brief Initialize the module. Must be called once/only-once before module use.
