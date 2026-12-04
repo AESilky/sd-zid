@@ -61,6 +61,7 @@
             "msgcmplt",
             "mtstr",
             "multicore",
+            "noblock",
             "nowait",
             "octstr",
             "opfn",

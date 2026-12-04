@@ -108,21 +108,21 @@ static const cmd_handler_entry_t _cmd_dec_entry = {
     _exec_dec,
     4,
     "decimal",
-    "hexval1 [hexval2] [hexvaln...]]",
+    "hexval1 [hexval2] [hexvaln...]]  ;Display in decimal",
     "Convert hex value(s) to decimal.\n",
 };
 static const cmd_handler_entry_t _cmd_hex_entry = {
     _exec_hex,
     3,
     "hex",
-    "decimal1 [decimal2] [decimaln...]]",
+    "decimal1 [decimal2] [decimaln...]]  ;Display in hex",
     "Convert decimal value(s) to hex.\n",
 };
 static const cmd_handler_entry_t _cmd_nbase_entry = {
     _exec_nbase,
     2,
     "nbase",
-    "[base]",
+    "[base]  ;Set number base",
     "Display/Set the number base.\n   D,T,10:Decimal H,X,16:Hex O,Q,8:Octal B,BIN,'(s-quote),2:Binary"
 };
 

@@ -111,7 +111,7 @@ static const cmd_handler_entry_t _cmd_leds_entry = {
     _exec_leds,
     4,
     "leds",
-    "BitsVal|((((RED|GRN1|GRN2|YEL1|YEL2)...(ON|OFF)...}",
+    "BitsVal|((((RED|GRN1|GRN2|YEL1|YEL2)...(ON|OFF)...}  ;Set LEDs",
     "Turn LEDs ON/OFF.\n Argument can be an absolute value used for the LED bits,\n or one or more LED Names followed by ON/OFF."
 };
 

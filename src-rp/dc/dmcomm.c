@@ -158,7 +158,7 @@ static ctrl_hdlr_action_t _ctrl_wr_hdlr(uint8_t v) {
         _dm_alive = true;
         // Mask the SBC bit out (other status values might include it - those three are guaranteed to)
         dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTINTR_M | DMSTATSBC_M));
-        // IDLE, READING COMMAND, and COMMAND DONE include the additional status bits
+        // IDLE, READING COMMAND, and COMMAND DONE are guaranteed to include the additional status bits
         if (dms == DMIDLE || dms == DMOKCMDRD || dms == DMOPDONE) {
             _tgt_is_sbc = ((v & DMSTATSBC_M) != 0); // Assure that it's a BOOL
             _tgt_was_intruptd = ((v & DMTGTINTR_M) != 0);
@@ -178,6 +178,8 @@ static ctrl_hdlr_action_t _ctrl_wr_hdlr(uint8_t v) {
             handled = CHA_WRITE_HANDLED_CLR_ATTN;
         }
         else if (dms == DMTGTGO) { // DM it going into Target Mode (GO or Single-Step)
+            // it could also be that the DM is returning to Target mode automatically.
+            //
             // Indicate that ATTN needs to be cleared at the end of this OP
             handled = CHA_WRITE_HANDLED_CLR_ATTN;
             // For GO and SS - treat this status as 'complete' since BRKHIT and SSDONE
@@ -185,7 +187,12 @@ static ctrl_hdlr_action_t _ctrl_wr_hdlr(uint8_t v) {
             cmddone = true;
         }
         else if (dms == DMBRKHIT || dms == DMSSDONE) {
-            // Break Hit or Single-Step Done,
+            // Break Hit or Single-Step Done don't require status handling
+        }
+        else if ((v & DMRSTEXEC) == DMRSTEXEC) {
+            // DM is reporting that it executed an unexpected RST instruction.
+            // This is sent when the problem occurs, not in response to a command.
+            // Just post the status.
         }
         // Post the message with the status
         cmt_msg_t postmsg;

@@ -67,8 +67,8 @@ GLOBL CMSG dmm_running MSGV("RUNNING");
 GLOBL CMSG dmm_ss_done MSGV("STEP");
 GLOBL CMSG dmm_stopped MSGV("STOPPED");
 GLOBL CMSG dmm_cmd_unknown MSGV("DM received unknown command");
-GLOBL CMSG dmm_fatal_error MSGV("!!!Debug Monitor fatal error !!!");
-GLOBL CMSG dmm_status_error MSGV("!!!Invalid status received from Debug Monitor!!!");
+GLOBL CMSG dmm_rst_exec MSGV("!!! Debug Monitor executed an unexpected RSTn !!!");
+GLOBL CMSG dmm_status_error MSGV("!!! Invalid status received from Debug Monitor !!!");
 
 #ifdef __cplusplus
 }

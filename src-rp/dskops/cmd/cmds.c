@@ -167,7 +167,7 @@ _finally:
 static const cmd_handler_entry_t _cmds_ls_entry = {
     _exec_ls,
     2,
-    "ls",
+    "ls  ;List files",
     "-a",
     "List the files in the current directory.",
 };

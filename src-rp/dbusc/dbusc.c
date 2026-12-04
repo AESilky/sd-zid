@@ -538,11 +538,6 @@ static pio_sm_pocfg _pio_unxpctd_data_init() {
     // configure the PIO/SM
     smpocfg.sm_cfg = unxpctd_data_op_program_get_default_config(smpocfg.offset);
 
-    /* FOR DEBUGGING - Logic-Analyzer signal */
-    sm_config_set_sideset_pin_base(&smpocfg.sm_cfg, GP20); // FOR DEBUGGING
-    pio_gpio_init(smpocfg.pio, GP20);
-    pio_sm_set_consecutive_pindirs(smpocfg.pio, smpocfg.sm, GP20, 1, true);
-
     //
     pio_sm_init(smpocfg.pio, smpocfg.sm, smpocfg.offset, &smpocfg.sm_cfg);
     pio_set_irq0_source_enabled(smpocfg.pio, PIO_DATA_READ_OP_SRC, true);
@@ -561,11 +556,6 @@ static pio_sm_pocfg _pio_dbusdir_init() {
     if (smpocfg.offset < 0) return smpocfg;
 
     smpocfg.sm_cfg = op_dbus_program_get_default_config(smpocfg.offset);
-
-    /* FOR DEBUGGING - Logic-Analyzer signal */
-    sm_config_set_sideset_pin_base(&smpocfg.sm_cfg, GP16); // FOR DEBUGGING
-    pio_gpio_init(smpocfg.pio, GP16);
-    pio_sm_set_consecutive_pindirs(smpocfg.pio, smpocfg.sm, GP16, 1, true);
 
     sm_config_set_out_pins(&smpocfg.sm_cfg, DATA0, DATA_BUS_WIDTH); // For PINDIRS
 
@@ -587,11 +577,6 @@ static pio_sm_pocfg _pio_ctrl_in_init() {
 
     smpocfg.sm_cfg = ctrl_op_in_program_get_default_config(smpocfg.offset);
 
-    /* FOR DEBUGGING - Logic-Analyzer signal */
-    sm_config_set_sideset_pin_base(&smpocfg.sm_cfg, GP17); /* FOR DEBUGGING - Logic-Analyzer */
-    pio_gpio_init(smpocfg.pio, GP17);
-    pio_sm_set_consecutive_pindirs(smpocfg.pio, smpocfg.sm, GP17, 1, true);
-
     sm_config_set_in_pins(&smpocfg.sm_cfg, DATA0);
 
     pio_sm_init(smpocfg.pio, smpocfg.sm, smpocfg.offset, &smpocfg.sm_cfg);
@@ -611,11 +596,6 @@ static pio_sm_pocfg _pio_ctrl_out_init() {
 
     smpocfg.sm_cfg = ctrl_op_out_program_get_default_config(smpocfg.offset);
 
-    /* FOR DEBUGGING - Logic-Analyzer signal */
-    sm_config_set_sideset_pin_base(&smpocfg.sm_cfg, GP18); /* FOR DEBUGGING - Logic-Analyzer */
-    pio_gpio_init(smpocfg.pio, GP18);
-    pio_sm_set_consecutive_pindirs(smpocfg.pio, smpocfg.sm, GP18, 1, true);
-
     sm_config_set_out_pins(&smpocfg.sm_cfg, DATA0, DATA_BUS_WIDTH);
 
     pio_sm_init(smpocfg.pio, smpocfg.sm, smpocfg.offset, &smpocfg.sm_cfg);
@@ -634,11 +614,6 @@ static pio_sm_pocfg _pio_data_op_init() {
     if (smpocfg.offset < 0) return smpocfg;
 
     smpocfg.sm_cfg = data_op_program_get_default_config(smpocfg.offset);
-
-    /* FOR DEBUGGING - Logic-Analyzer signal */
-    sm_config_set_sideset_pin_base(&smpocfg.sm_cfg, GP19); /* FOR DEBUGGING - Logic-Analyzer */
-    pio_gpio_init(smpocfg.pio, GP19);
-    pio_sm_set_consecutive_pindirs(smpocfg.pio, smpocfg.sm, GP19, 1, true);
 
     sm_config_set_in_pins(&smpocfg.sm_cfg, DATA0);
     sm_config_set_out_pins(&smpocfg.sm_cfg, DATA0, DATA_BUS_WIDTH);

@@ -71,7 +71,6 @@ static volatile dm_op_func _on_brkspec_cmplt;   // The Operation Function to cal
 static volatile msg_handler_fn _on_brkspec_cmplt1;
 
 static volatile char _promptbuf[128];           // Buffer to build the prompt into
-static volatile bool _prompten;                 // Flag to temporarily disable the prompt
 
 static volatile bool _brk_bell;                 // Ring the bell when a break is hit
 static volatile bool _uc;                       // Upper case
@@ -96,7 +95,7 @@ static void _dm_cmd_request(
     msg_handler_fn on_cmplt0,
     msg_handler_fn on_cmplt1,
     void* vpdata);
-static void _dm_fatal_error();
+static void _dm_rst_exec();
 static void _dm_sim_update_buf();
 static void _dm_target_running();
 
@@ -143,7 +142,14 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
     if (v & DM_CMDSTAT_IND) {
         // Debug Monitor sent a status
         _mode = DMM_DEBUG;
-        // Mask the SBC bit out (other status values might include it - those three are guaranteed to)
+        if ((v & DMRSTEXEC) == DMRSTEXEC) {
+            // The DM executed an unexpected RST command (an error). The DM can actually
+            // still accept commands, but we want to let the user know that something
+            // went wrong.
+            _dm_rst_exec();
+            goto FINALLY_;
+        }
+        // Mask the SBC and other status bits out (other status values might include them)
         dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTINTR_M | DMSTATSBC_M));
         _dm_status = dms;
         switch (dms) {
@@ -219,18 +225,14 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
                 post_core0(&msgoc);
             }
             break;
-        case DMRSTEXEC:
-            // DM executed a RSTxx that wasn't expected.
-            // indicate we have a problem
-            _mode = DMM_ERROR;
-            _dm_fatal_error();
-            break;
         default:
             _mode = DMM_ERROR;
             shell_printferr("\n%s [%02X]\n", dmm_status_error, (uint8_t)dms);
             break;
         }
     }
+FINALLY_:
+    return;
 }
 
 
@@ -346,8 +348,8 @@ static void _dm_cmd_request(
     }
 }
 
-static void _dm_fatal_error() {
-    shell_printferr("\n%s\n", dmm_fatal_error);
+static void _dm_rst_exec() {
+    shell_printferr("\n%s\n", dmm_rst_exec);
 }
 
 static void _dm_sim_update_buf() {
@@ -374,33 +376,29 @@ static void _print_cpu(bool prompt_en) {
 
 /* Prompt Provider for the Shell */
 static const char* _prompt_prov() {
-    if (_prompten) {
-        char ied = (z80_intenbld() ? 'E' : 'D');
-        nbase_t nb = nbase_get();
-        char base;
-        switch (nb) {
-        case NB_BINARY:
-            base = 'B';
-            break;
-        case NB_DECIMAL:
-            base = 'D';
-            break;
-        case NB_HEX:
-            base = 'H';
-            break;
-        case NB_OCTAL:
-            base = 'O';
-            break;
-        default:
-            base = '?';
-            break;
-        }
-        char mode = (_mode == DMM_DEBUG ? 'D' : 'T');
-        sprintf((char*)_promptbuf, "I%c.%c.%c >", ied, base, mode);
+    char ied = (z80_intenbld() ? 'E' : 'D');
+    nbase_t nb = nbase_get();
+    char base;
+    switch (nb) {
+    case NB_BINARY:
+        base = 'B';
+        break;
+    case NB_DECIMAL:
+        base = 'D';
+        break;
+    case NB_HEX:
+        base = 'H';
+        break;
+    case NB_OCTAL:
+        base = 'O';
+        break;
+    default:
+        base = '?';
+        break;
     }
-    else {
-        *_promptbuf = '\0';
-    }
+    char mode = (_mode == DMM_DEBUG ? 'D' : 'T');
+    sprintf((char*)_promptbuf, "I%c.%c.%c >", ied, base, mode);
+
     return (char*)_promptbuf;
 }
 
@@ -427,7 +425,7 @@ static volatile const dmc_cmd_op_t* _oc_sanity_check(const char* cmd_str, dm_cmd
     }
     return dm_op;
 ERROR_:
-    dc_prompt_en(true);
+    shell_prompt_en(true);
     shell_prompt_again();
 
     return (volatile const dmc_cmd_op_t*)NULL;
@@ -686,7 +684,7 @@ ERROR_:
 // ====================================================================
 
 static void _oc1_dm_brk_hit(cmt_msg_t* msg) {
-    dc_prompt_en(false);
+    shell_prompt_en(false);
     shell_printf("\n%s\n", dmm_break_hit);
     if (_brk_bell) {
         shell_putc(BEL);
@@ -696,7 +694,7 @@ static void _oc1_dm_brk_hit(cmt_msg_t* msg) {
 
 static void _oc1_dm_ssdone(cmt_msg_t* msg) {
     // Single-Step done
-    dc_prompt_en(false);
+    shell_prompt_en(false);
     shell_printf("\n%s\n", dmm_ss_done);
     _print_cpu(true);
 }
@@ -720,12 +718,6 @@ volatile dm_brkcfg_vb_t* dc_brk_spec_get() {
 
 volatile dm_mp_opbuf_t* dc_mp_opbuf_get() {
     return &dm_mp_opbuf;
-}
-
-bool dc_prompt_en(bool enbl) {
-    bool lv = _prompten;
-    _prompten = enbl;
-    return lv;
 }
 
 void dc_set_uppercase(bool uc) {
@@ -883,33 +875,39 @@ uint32_t reg_num_valprov(const char* str, repsize_t sz, valstatus_t* status) {
     if (isdigit((int)*str)) {
         return num_valprovider(str, sz, status);
     }
-    uint32_t v = 0;
+    // If it starts with an 'R','X','Y','Z' it could be a Calculator Register
+    valstatus_t s;
+    uint32_t v = calc_valprov(str, sz, &s);
+    if (s != VP_TOKEN_UNKNOWN) {
+        *status = s;
+        goto FINALLY_;
+    }
     const regaccess_t* pra = z80_ra_for_token(str);
     if (!pra) {
         // Couldn't get a Register Accessor for the token. Do a couple
         // quick checks to help with the status returned
         if (strlen(str) > 3) {
             *status = VP_INV_TOKEN;
-            goto _err_invtkn;
+            goto ERR_INVTKN_;
         }
         else {
             *status = VP_TOKEN_UNKNOWN;
-            goto _err_invtkn;
+            goto ERR_INVTKN_;
         }
     }
     // Make sure the register isn't too big for the requested size
     if (sz != RS_UNLIMIT && pra->sz > sz) {
         *status = VP_INV_SIZE;
-        goto _err_invtkn;
+        goto ERR_INVTKN_;
     }
     zval_t zv = pra->getval();
     zbwv_t bwv = zv.v;
     v = (zv.sz == RS_BYTE ? bwv.bv : bwv.wv);
     *status = VP_OK;
-_finally:
+FINALLY_:
     return v;
-_err_invtkn:
-    goto _finally;
+ERR_INVTKN_:
+    goto FINALLY_;
 }
 
 
@@ -988,7 +986,6 @@ int dc_modinit() {
     cmt_msg_hdlr_add(MSG1_DBUS_DWRITE_UNEXPECTED, _handle_data_wr_unexptd);
     cmt_msg_hdlr_add_for_core(MSG0_DM_CMD_CMPLT, _handle_dm_cmddone, 0);
     cmt_msg_hdlr_add_for_core(MSG0_DM_STATUSRCVD, _handle_dm_statusrcvd, 0);
-    _prompten = true;
     shell_set_promptprov(_prompt_prov);
     _uc = true;         // Start with Upper Case enabled
     _brk_bell = true;   // Start with BREAK bell enabled

@@ -94,13 +94,13 @@ static inline pio_sm_config msel_opmgr_program_get_default_config(uint offset) {
 
 static __pio_const uint16_t unxpctd_data_op_program_instructions[] = {
             //     .wrap_target
-    0x30c4, //  0: wait   1 irq, 4        side 0
-    0xb825, //  1: mov    x, status       side 1
+    0x30c4, //  0: wait   1 irq, 4               [16]
+    0xa025, //  1: mov    x, status
     0x0025, //  2: jmp    !x, 5
-    0xd020, //  3: irq    wait 0          side 0
-    0x1800, //  4: jmp    0               side 1
-    0xd021, //  5: irq    wait 1          side 0
-    0xb842, //  6: nop                    side 1
+    0xc020, //  3: irq    wait 0
+    0x0000, //  4: jmp    0
+    0xc021, //  5: irq    wait 1
+    0xa042, //  6: nop
             //     .wrap
 };
 
@@ -118,7 +118,6 @@ static __pio_const struct pio_program unxpctd_data_op_program = {
 static inline pio_sm_config unxpctd_data_op_program_get_default_config(uint offset) {
     pio_sm_config c = pio_get_default_sm_config();
     sm_config_set_wrap(&c, offset + unxpctd_data_op_wrap_target, offset + unxpctd_data_op_wrap);
-    sm_config_set_sideset(&c, 2, true, false);
     sm_config_set_mov_status(&c, STATUS_IRQ_SET, 6);
     return c;
 }
@@ -137,9 +136,9 @@ static inline pio_sm_config unxpctd_data_op_program_get_default_config(uint offs
 static __pio_const uint16_t op_dbus_program_instructions[] = {
             //     .wrap_target
     0xc046, //  0: irq    clear 6
-    0xb763, //  1: mov    pindirs, null   side 0 [7]
+    0xa763, //  1: mov    pindirs, null          [7]
     0x20c5, //  2: wait   1 irq, 5
-    0xb825, //  3: mov    x, status       side 1
+    0xa025, //  3: mov    x, status
     0x0026, //  4: jmp    !x, 6
     0xa76b, //  5: mov    pindirs, ~null         [7]
     0x20c7, //  6: wait   1 irq, 7
@@ -164,7 +163,6 @@ static inline pio_sm_config op_dbus_program_get_default_config(uint offset) {
     sm_config_set_wrap(&c, offset + op_dbus_wrap_target, offset + op_dbus_wrap);
     sm_config_set_out_pin_count(&c, 8);
     sm_config_set_out_shift(&c, 1, 0, 32);
-    sm_config_set_sideset(&c, 2, true, false);
     sm_config_set_mov_status(&c, STATUS_IRQ_SET, 6);
     return c;
 }
@@ -182,10 +180,10 @@ static inline pio_sm_config op_dbus_program_get_default_config(uint offset) {
 
 static __pio_const uint16_t ctrl_op_in_program_instructions[] = {
             //     .wrap_target
-    0x37c3, //  0: wait   1 irq, 3        side 0 [7]
-    0x5808, //  1: in     pins, 8         side 1
-    0x9018, //  2: mov    rxfifo[0], isr  side 0
-    0xd821, //  3: irq    wait 1          side 1
+    0x27c3, //  0: wait   1 irq, 3               [7]
+    0x4008, //  1: in     pins, 8
+    0x8018, //  2: mov    rxfifo[0], isr
+    0xc021, //  3: irq    wait 1
     0xc007, //  4: irq    nowait 7
             //     .wrap
 };
@@ -206,7 +204,6 @@ static inline pio_sm_config ctrl_op_in_program_get_default_config(uint offset) {
     sm_config_set_wrap(&c, offset + ctrl_op_in_wrap_target, offset + ctrl_op_in_wrap);
     sm_config_set_in_pin_count(&c, 8);
     sm_config_set_in_shift(&c, 0, 0, 32);
-    sm_config_set_sideset(&c, 2, true, false);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TXPUT);
     return c;
 }
@@ -224,10 +221,10 @@ static inline pio_sm_config ctrl_op_in_program_get_default_config(uint offset) {
 
 static __pio_const uint16_t ctrl_op_out_program_instructions[] = {
             //     .wrap_target
-    0x30c2, //  0: wait   1 irq, 2        side 0
-    0xd820, //  1: irq    wait 0          side 1
-    0x9098, //  2: mov    osr, rxfifo[0]  side 0
-    0x7f08, //  3: out    pins, 8         side 1 [7]
+    0x30c2, //  0: wait   1 irq, 2               [16]
+    0xc020, //  1: irq    wait 0
+    0x8098, //  2: mov    osr, rxfifo[0]
+    0x6708, //  3: out    pins, 8                [7]
     0xc007, //  4: irq    nowait 7
             //     .wrap
 };
@@ -248,7 +245,6 @@ static inline pio_sm_config ctrl_op_out_program_get_default_config(uint offset) 
     sm_config_set_wrap(&c, offset + ctrl_op_out_wrap_target, offset + ctrl_op_out_wrap);
     sm_config_set_out_pin_count(&c, 8);
     sm_config_set_out_shift(&c, 1, 0, 32);
-    sm_config_set_sideset(&c, 2, true, false);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TXGET);
     return c;
 }
@@ -266,8 +262,8 @@ static inline pio_sm_config ctrl_op_out_program_get_default_config(uint offset) 
 
 static __pio_const uint16_t data_op_program_instructions[] = {
             //     .wrap_target
-    0x30c4, //  0: wait   1 irq, 4        side 0
-    0xb825, //  1: mov    x, status       side 1
+    0x20c4, //  0: wait   1 irq, 4
+    0xa025, //  1: mov    x, status
     0x0026, //  2: jmp    !x, 6
     0x8080, //  3: pull   noblock
     0x6708, //  4: out    pins, 8                [7]
@@ -296,7 +292,6 @@ static inline pio_sm_config data_op_program_get_default_config(uint offset) {
     sm_config_set_in_shift(&c, 0, 0, 32);
     sm_config_set_out_pin_count(&c, 8);
     sm_config_set_out_shift(&c, 1, 0, 32);
-    sm_config_set_sideset(&c, 2, true, false);
     sm_config_set_mov_status(&c, STATUS_IRQ_SET, 6);
     return c;
 }

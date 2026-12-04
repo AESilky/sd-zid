@@ -284,9 +284,6 @@ ERROR_:
 
 static ap_status_t _ap_endis(arg_proc_data_s* apd) {
     ap_status_t status = AP_NOP;   // Start out saying that we didn't process it
-    if (apd->spec_sup & BAP_ENDIS) {
-        goto FINALLY_;
-    }
     char* arg = apd->arg;
     int al = strlen(arg);
     if (al > 0 && al < 3) {
@@ -785,8 +782,29 @@ static int _exec_brk(int argc, char** argv, const char* unparsed) {
     // Enable/Disable?
     if (apd.dle) {
         if (apd.brkn < 0) {
-            PRNERR("Enabling/disabling ");
-            goto ERR_BNR_;
+            // Enable or Disable without a Break Number means it applies to all
+            if (apd.dle > 0) {
+                // Only enable breaks that already have an operation and address set
+                int n_shft = 0;
+                uint8_t n_op = 0;
+                bool ben = false;
+                for (int i = 0; i < 4; i++) {
+                    n_op = ((i == 0 ? spec_cpy.b_ops : spec_cpy.b_ops >> 4) & DMBRK_OP_M);
+                    if (n_op && (spec_cpy.brk_aen >> n_shft) & DMBRK_ADDR_UW_M) {
+                        spec_cpy.brk_en |= (DMBRK_EN_M << n_shft);
+                        ben = true;
+                    }
+                    n_shft += 2;
+                }
+                if (!ben) {
+                    shell_puts(" No valid breakpoints to enable.\n");
+                }
+            }
+            else {
+                // Disable all
+                spec_cpy.brk_en = 0;
+            }
+            goto ENDIS_DONE_;
         }
         if (apd.dle > 0) {
             // Enable the selected Break
@@ -802,6 +820,7 @@ static int _exec_brk(int argc, char** argv, const char* unparsed) {
             // Disable the selected Break
             spec_cpy.brk_en &= ~(DMBRK_EN_M << en_shft);
         }
+ENDIS_DONE_:
     }
     // Data and Don't Care?
     if (apd.spec_sup & BAP_DATA) {
@@ -945,7 +964,7 @@ const cmd_handler_entry_t cmds_break_entry = {
     _exec_brk,
     5,
     "break",
-    "[MODE] [<NUM> [E|D] [OP] [ADDR] [DATA] [SB]] [SOFT]  Set/show breakpoints (see 'help break')",
+    "[MODE] [<NUM> [E|D] [OP] [ADDR] [DATA] [SB]] [SOFT]  (see 'help break')",
     " 'NUM':1,2,3,4 'OP':IF,MR,MW,AM,PR,PW,AP 'D=':value|binX\n 'MODE':S,B 'SOFT':SBE,SBD\n Use `brkman` for a full explanation of arguments."
 };
 const cmd_handler_entry_t cmds_brk_entry = {
