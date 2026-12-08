@@ -19,8 +19,8 @@ Property Atmel {TMS_pullup = ON};
 
 
 /* !!! PUT HERE TO BE OBVIOUS !!! */
-/*$DEFINE ZFOP        'h'00   /* Normally a NOP is forced */
-$DEFINE ZFOP        'h'CF   /* but, when using ZED a RST is forced, as ZED initializes on Reset */
+$DEFINE ZFOP_NOP    'h'00   /* Normally a NOP is forced */
+$DEFINE ZFOP_RST8   'h'CF   /* but, when using ZED a RST is forced, as ZED initializes on Reset */
 
 /**
  * ZID (Z80 In-circuit Debugger) Main Logic
@@ -274,6 +274,8 @@ PIN 14 = brk_deq;       /*  Data equal (input from 1504)                */
 PIN 12 = bn_aeq;        /* Breakpoint 2..n Address match                */
 PIN 78 = !extbrkrq;     /* External input to request Break              */
 PIN 30 = pcrd_din;      /* PC Latched data bit in                       */
+/* Normal/ZED Operation */
+PIN 56 = !zed_db;       /* Jumper LOW to force RST8 rather than NOP     */
 
 /************************************************************************/
 /* Input/Output                                                         */
@@ -311,8 +313,8 @@ PIN 50  = !ram_sel;
 PIN 49  = rom_sel;  /* Defined as HIGH-TRUE and an inverter used externally */
                     /* to avoid the Microchip CUPL/Fitter issue.            */
 PIN 72  = !zwait;
-PIN 69  = !zbreq;     /* To the Z80 */
-PIN 19  = !mod_sel;     /* RP2350 Module Select                             */
+PIN 69  = !zbreq;   /* To the Z80 */
+PIN 19  = !mod_sel; /* RP2350 Module Select                                 */
 /* */
 PIN 45  = sbc_io;       /* Local I/O Addr Range and Op (SBC and ZID)        */
 PIN 27  = zid_io;       /* Local I/O Addr Range and Op (ZID only)           */
@@ -332,6 +334,7 @@ PIN 16  = mem_op;       /* Memory Op (excluding zrfsh), used to clock OP counter
 PIN 20  = !pc_latch;    /* Latch enable for the external PC Save register   */
 PIN 67  = sync;         /* Break condition detected - SYNC signal on board  */
 /* DEBUGGING */
+pin 57  = dbi_if2;
 pin 79  = zsprst1;
 pin 80  = zsprst2;
 
@@ -442,7 +445,7 @@ PINNODE = sr_frmsbrk_R; /* Indicates the Special Reset is from a soft   */
 /** Z80 General */
 $DEFINE ZIF_1       ((zm1 & zmreq) & !dbi_if2_R)
 $DEFINE MEM_RD      ((zmreq # zm1) & zrd)
-$DEFINE MEM_WR      ((zmreq # zm1) & zwr)
+$DEFINE MEM_WR      (zmreq & zwr)
 FIELD databus       = [d7..0];
 
 /** I/O Port Decode */
@@ -517,6 +520,7 @@ $DEFINE MOD_IO      (sbc_io & ioaddr:'b'xxx1111x & (zwr # zrd))
 /************************************************************************/
 
 /** Debugging Signals */
+dbi_if2         = dbi_if2_R;
 zsprst1         = zsprst1_R;
 zsprst2         = zsprst2_R;
 
@@ -542,20 +546,22 @@ lrst_R.d        =  (rstSM1 & rstSM2)
 /** Z80 Reset signal -and- Z80 Special-Reset generation */
 /* Special Reset Request */
 zsr_req_R.ck    = tgtmode_R                 /* Running the target and not Target Only, and...           */
-                & ((sngl_step_R & zrfsh)    /* Want a single IF (refresh indicates end of IF)           */
+                & ((sngl_step_R & !(zm1 & zmreq))   /* Want a single IF (trigger at end of M1)          */
                  # ((hbrk_dtctd_R # sbrk_dtctd_R) & !sync_only_R) /* Break condition detected           */
                  #  attn                    /* RP-Module wants attention                                */
                 );
 zsr_req_R.d     = ON;
-zsr_req_R.ar    = !tgtmode_R & !rfmr_;
+zsr_req_R.ar    = !tgtmode_R & zm1;
 /* Special Reset Generation (feeds into zrst_R below)                           */
 /*  ZRST must be true on rising edge of M1-T2 only (see Zilog patent)           */
-zsprst1_R.ck    = rfmr_;                    /* Accept request at end of refresh */
-zsprst1_R.d     = zsr_req_R & !dbi_if2_R;
+zsprst1_R.ck    = !(zmreq # ziorq);   /* Accept request at end of memory or I/O */
+zsprst1_R.d     = (zsr_req_R & !dbi_if2_R)
+                 # zsprst1_R;
 zsprst1_R.ar    = zrst_clk;
 /* */
 zsprst2_R.ck    = !cpu_clk;
-zsprst2_R.d     = !zm1 & (zsprst1_R # zsprst2_R);
+zsprst2_R.d     = !dbi_if2_R & zsprst1_R;
+zsprst2_R.ar    = zrst_R;
 /* */
 /* Z80 Reset */
 zrst_R.ck       = !cpu_clk;
@@ -566,7 +572,7 @@ zrst_clk        = zrst_R & cpu_clk;     /* Z80 Reset and Clock - used by multipl
 /* Z80 Force Operation during the Special Reset */
 zop_force.ck    = !cpu_clk;
 zop_force.d     = (zsprst2_R & zm1) # zop_force;
-zop_force.ar    = zrfsh;
+zop_force.ar    = zrfsh & zmreq;
 
 /** Local Z80 NMI and INT request generation */
 znmi            = (tgtmode_R & tnmi    /* Target running and it has an NMI (no target NMI in Debug Mode) */
@@ -660,7 +666,9 @@ wait_ho_R.ar  = !zmreq;
 /* 'Local' Port Address Qualifier */
 sbc_io      = (!tgtmode_R # sbcmode) & ziorq & ioaddr:'b'000xxxxx; /* Local I/O operation, ZID or SBC  */
 sbc_io.oe   = ON;
-zid_io      = !tgtmode_R & ziorq & ioaddr:'b'000xxxxx; /* Local I/O operation, ZID ONLY  */
+/* ZZZ - Temp: Allow ZID I/O in target mode to make it easier to debug */
+/*zid_io      = !tgtmode_R & ziorq & ioaddr:'b'000xxxxx; /* Local I/O operation, ZID ONLY  */
+zid_io      = ziorq & ioaddr:'b'000xxxxx; /* Local I/O operation, ZID ONLY  */
 zid_io.oe   = ON;
 
 /** Target Mode and Single Operation (Mem or I/O RD/WR), and Bus Control */
@@ -821,16 +829,18 @@ attn_tms_R.ck   = attn;
 /* */
 sync            = hbrk_dtctd_R # sbrk_dtctd_R;      /* SYNC signal of board                     */
 /* */
-pc_latch   = (zm1 & tgtmode_R & !dbi_if2_R)         /* Parallel load of PC when in Target mode  */
-            # (!tgtmode_R & BRKPC_RD);              /* Read of the PC Bit and shift after       */
-
+/** ZZZ Test: simply save the pc at the point we generate the SpRST */
+/*pc_latch   = (zm1 & tgtmode_R & !dbi_if2_R)         /* Parallel load of PC when in Target mode  */
+/*            # (!tgtmode_R & BRKPC_RD);              /* Read of the PC Bit and shift after       */
+pc_latch = ZIF_1 & (tgtmode_R # zsprst1_R);
 
 /*  MMU Register Read, Z80 NOP Force, Break2-n Detect read, PC Save SR-bit read */
 databus     =  ((mmu_io & zrd & [addr15..14]:0000) & maprdAdata)   /* Reading the Memory Map Reg      */
              # ((mmu_io & zrd & [addr15..14]:4000) & maprdBdata)
              # ((mmu_io & zrd & [addr15..14]:8000) & maprdCdata)
              # ((mmu_io & zrd & [addr15..14]:C000) & maprdDdata)
-             # (zop_force & ZFOP)               /* Forced OP during Special Reset               */
+             # (zop_force & !zed_db & ZFOP_NOP) /* Forced NOP during Special Reset              */
+             # (zop_force & zed_db & ZFOP_RST8) /* Forced NOP during Special Reset              */
              # (BRKPC_RD & brk_pc_info)         /* Break/ATTN information                       */
              # (ZIDC1_RD & ctrl1_info)          /* Read of our Control bits                     */
             ;

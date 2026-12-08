@@ -39,7 +39,7 @@ $DEFINE OFF 'b'0
 /* Special Inputs                                                       */
 /************************************************************************/
 
-PIN 87 = !pc_latch;        /* PC Address Latch                (GCLK2)  */              
+PIN 87 = pc_latch;        /* PC Address Latch                (GCLK2)  */              
 PIN 88 = !rd;
 PROPERTY Atmel {pin_keep = on rd};
 PIN 90 = !wr;
@@ -68,8 +68,11 @@ PROPERTY Atmel {pin_keep = on d7,d6,d5,d4,d3,d2,d1,d0};
 /* Outputs                                                              */
 /************************************************************************/
 
-PIN 93 = b1_aeq;         /* Break-1 Address Equal                       */
-PIN 92 = bn_aeq;         /* Break-n Address Equal (other than BRK-1)    */
+PIN 93 = b1_aeq;        /* Break-1 Address Equal                        */
+PIN 92 = bn_aeq;        /* Break-n Address Equal (other than BRK-1)     */
+/** DEBUGGING TP **/
+pin  5 = pc_ltch;
+PIN 97 = b_aeq;         /* TP6                                          */
 
 /************************************************************************/
 /* Internal Nodes, Registers and Intermediate Variable Definitions      */
@@ -123,27 +126,31 @@ PINNODE = b4aleq;
 
 FIELD databus       = [d7..0];
 FIELD addrbus       = [addr15..0];
-FIELD ioaddr        = [addr3..0];	/* A7..4 handled by zid_io */
+FIELD ioaddr        = [addr4..0];	/* A7..5 handled by zid_io */
 
 /** Board and Breakpoint Control    */
 FIELD brkaen        = [b4ahen,b4alen,b3ahen,b3alen,b2ahen,b2alen,b1ahen,b1alen];
-$DEFINE B1ADDR_WR   (zid_io & ioaddr:'b'0000 & wr)  /* 00: BRK1 Address H/L (High on upper addr) */
-$DEFINE B2ADDR_WR   (zid_io & ioaddr:'b'0001 & wr)  /* 01: BRK2 Address H/L (High on upper addr) */
-$DEFINE B3ADDR_WR   (zid_io & ioaddr:'b'0010 & wr)  /* 02: BRK3 Address H/L (High on upper addr) */
-$DEFINE B4ADDR_WR   (zid_io & ioaddr:'b'0011 & wr)  /* 03: BRK4 Address H/L (High on upper addr) */
-$DEFINE BRKAEN_WR   (zid_io & ioaddr:'b'0100 & wr)  /* 04: BRK Address Enable (2 bits per break) */
+$DEFINE B1ADDR_WR   (zid_io & ioaddr:'b'00000 & wr)  /* 00: BRK1 Address H/L (High on upper addr) */
+$DEFINE B2ADDR_WR   (zid_io & ioaddr:'b'00001 & wr)  /* 01: BRK2 Address H/L (High on upper addr) */
+$DEFINE B3ADDR_WR   (zid_io & ioaddr:'b'00010 & wr)  /* 02: BRK3 Address H/L (High on upper addr) */
+$DEFINE B4ADDR_WR   (zid_io & ioaddr:'b'00011 & wr)  /* 03: BRK4 Address H/L (High on upper addr) */
+$DEFINE BRKAEN_WR   (zid_io & ioaddr:'b'00100 & wr)  /* 04: BRK Address Enable (2 bits per break) */
 
 /** Special Reset PC Latch          */
 FIELD srpc          = [pc15..0];
 $DEFINE SRPCH       (pc15..8)
 $DEFINE SRPCL       (pc7..0)
-$DEFINE SRPCL_RD    (zid_io & ioaddr:'b'0101 & rd)  /* 05: Special Reset PC Low RD  */
-$DEFINE SRPCH_RD    (zid_io & ioaddr:'b'0110 & rd)  /* 06: Special Reset PC High RD */
+$DEFINE SRPCL_RD    (zid_io & ioaddr:'b'00101 & rd)  /* 05: Special Reset PC Low RD  */
+$DEFINE SRPCH_RD    (zid_io & ioaddr:'b'00110 & rd)  /* 06: Special Reset PC High RD */
 
 
 /************************************************************************/
 /* Logic                                                                */
 /************************************************************************/
+
+/* DEBUG */
+pc_ltch = pc_latch;
+b_aeq = b1_aeq;
 
 /** Break Address Registers High/Low for Break #1..4 : High is read from Upper Address          */
 [b1ah7..0].d   = [addr15..8];
@@ -265,7 +272,6 @@ b4aleq      = b4alen
 b4aeq       = b4aheq & b4aleq;
 /* BRKn */
 bn_aeq    = b2aeq # b3aeq # b4aeq;
-
 
 /** Special Reset PC Latch          */
 srpc.d  = addrbus;
