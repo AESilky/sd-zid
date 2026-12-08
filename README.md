@@ -26,12 +26,12 @@ The debugger provides:
 9. External breakpoint trigger allows stopping target code execution when some signal is generated externally. The polarity on the trigger is jumper selectable.
 10. LED indicators for key Z80 control signals (WAIT, HALT, BUSACK) plus Target Running.
 11. Completely buffered/isolated target signals; meaning that:
-    * Problems with the target hardware will not keep the debugger from running
-    * Test features like, continuous memory or port write or read can be used to track down hardware problems or exercise new hardware
-    * Z80 control signals on the target are held in an inactive state when not running target code or accessing target resources (debug mode). This can make it easier to debug target board hardware by quieting signals to allow getting an analyzer ready to capture an operation.
-    * Z80 MREQ and RFSH can optionally be passed to the target during refresh cycles when in debug mode (for that rare dynamic memory setup)
-    * The target WAIT signal can be disconnected from the debugger to help debug hardware that is holding WAIT active
-    * The target RESET signal can be disconnected from the debugger to help debug hardware that is spuriously generating reset signals
+   * Problems with the target hardware will not keep the debugger from running
+   * Test features like, continuous memory or port write or read can be used to track down hardware problems or exercise new hardware
+   * Z80 control signals on the target are held in an inactive state when not running target code or accessing target resources (debug mode). This can make it easier to debug target board hardware by quieting signals to allow getting an analyzer ready to capture an operation.
+   * Z80 MREQ and RFSH can optionally be passed to the target during refresh cycles when in debug mode (for that rare dynamic memory setup)
+   * The target WAIT signal can be disconnected from the debugger to help debug hardware that is holding WAIT active
+   * The target RESET signal can be disconnected from the debugger to help debug hardware that is spuriously generating reset signals
 12. Switch that immediately runs the target system on boot/reset (no delay is incurred for target start up and no Debugger functionality is initialized, but the debug functionality is then not available)
 
 ## Breakpoint Conditions
@@ -74,22 +74,22 @@ The user interface is through a USB port connected terminal (or terminal emulato
 5. Display data from an I/O port
 6. Write data to an I/O port
 7. Run code and break when one of two specified conditions are met:
-   A. Breakpoint One and Two-Four can be any of the conditions listed in the previous section, plus the ability to specify a data value that must match what is written/read, but allowing Don't-Care bits.
-   B. Breakpoint Two through Four share a condition that can be different from that of breakpoint One.
+   * Breakpoint One and Two-Four can be any of the conditions listed in the previous section, plus the ability to specify a data value that must match what is written/read, but allowing Don't-Care bits.
+   * Breakpoint Two through Four share a condition that can be different from that of breakpoint One.
 8. Single-step code (even in ROM)
 9. Step-Over Subroutine Calls. The debug monitor provides a 'Step-Over' that will automatically use Breakpoint-1 to break on the instruction after a Call (or Conditional Call). Saving time and manual set up for each operation.
 10. Perform operations that can be helpful in troubleshooting/repairing hardware problems, including:
-   A. repetitive write of a specific data byte to a memory location
-   B. repetitive write of a specific data byte to a port
-   C. repetitive read from a port
-   D. run a memory test using a number of different approaches (data patterns)
+   * repetitive write of a specific data byte to a memory location
+   * repetitive write of a specific data byte to a port
+   * repetitive read from a port
+   * run a memory test using a number of different approaches (data patterns)
 11. Disassemble Code
 12. Assemble Code into memory
 13. Additional functionality like:
-   A. An HP-16C (like) calculator
-   B. Selection of number base (Decimal, Hex, Octal, Binary (auto switches to Hex for certain operations))
-   C. Entry of values in any base irrespective of the set base by using base indicators
-   D. Store and recall multiple configurations that include the number base, breakpoint conditions, calculator register values, etc.
+   * An HP-16C (like) calculator
+   * Selection of number base (Decimal, Hex, Octal, Binary (auto switches to Hex for certain operations))
+   * Entry of values in any base irrespective of the set base by using base indicators
+   * Store and recall multiple configurations that include the number base, breakpoint conditions, calculator register values, etc.
 
 ## ATF1508/1504 JTAG Chain
 
@@ -160,21 +160,21 @@ MODINT- is an open-collector signal on the main board that generates a Z80 inter
 The three bus connectors have two sets of jumpers for selecting daisy-chain or parallel connection of:
 
 1. Z80 IM2 Interrupt Enable Daisy-Chain -OR- Parallel Signals:
-   A. Interrupt Enable Input (P38) to Output (P39) Daisy-Chain
+   * Interrupt Enable Input (P38) to Output (P39) Daisy-Chain
       * POS1 IEI 10k Pull-Up
       * POS1 IEO => POS2 IEI
       * POS2 IEO => POS3 IEI
       * POS3 IEO => Pin Header
-   B. Parallel
+   * Parallel
       * USER2: POS1 => POS2 => POS3
       * USER3: POS1 => POS2 => POS3
 2. Z80 Bus Request/Acknowledge -OR- Parallel Signals:
-   A. Bus Request (P42) to Bus Acknowledge (P43) Daisy-Chain
+   * Bus Request (P42) to Bus Acknowledge (P43) Daisy-Chain
       * POS1 Bus Request 10k Pull-Up
       * POS1 Bus Acknowledge => POS2 Bus Request
       * POS2 Bus Acknowledge => POS3 Bus Request
       * POS3 Bus Acknowledge => Pin Header
-   B. Parallel
+   * Parallel
       * P38: POS1 => POS2 => POS3
       * P39: POS1 => POS2 => POS3
 
