@@ -19630,6 +19630,28 @@
 		)
 		(uuid "25f25b4b-0111-4efa-930a-d2ceed649251")
 	)
+	(text_box "ECO-03: Add input to select NOP (Normal) or RST8 (ZED)."
+		(exclude_from_sim no)
+		(at 63.5 243.84 0)
+		(size 20.32 7.62)
+		(margins 0.9525 0.9525 0.9525 0.9525)
+		(stroke
+			(width 0)
+			(type solid)
+			(color 255 0 0 1)
+		)
+		(fill
+			(type none)
+		)
+		(effects
+			(font
+				(size 1.016 1.016)
+				(color 194 0 0 1)
+			)
+			(justify left top)
+		)
+		(uuid "bb7fae7e-bb17-4f28-9dca-3a0481f5779e")
+	)
 	(text_box "Microchip 2x05 ribbon to JST-PH 6-pin"
 		(exclude_from_sim no)
 		(at 124.46 332.74 0)
@@ -19886,6 +19908,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "2739ecff-3f85-4272-9e6a-de7e7ae5441d")
+	)
+	(junction
+		(at 358.14 68.58)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "273bf8b0-0f6a-4d97-98f5-6f8d5782fa13")
 	)
 	(junction
 		(at 77.47 335.28)
@@ -20912,6 +20940,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "e3c79743-aa4e-4600-b93d-c4ce0c64d560")
+	)
+	(junction
+		(at 86.36 256.54)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "e43ede4b-6609-424b-a3d9-518ff65b3398")
 	)
 	(junction
 		(at 168.91 298.45)
@@ -23508,6 +23542,16 @@
 			(type default)
 		)
 		(uuid "0e259e3f-cbc4-43a2-bf37-9503850ded00")
+	)
+	(wire
+		(pts
+			(xy 86.36 256.54) (xy 87.63 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0e7f71bc-2066-4a9b-8ab8-ca9858c97741")
 	)
 	(wire
 		(pts
@@ -27580,6 +27624,17 @@
 		)
 		(uuid "5a407481-535e-447c-a8fd-80ffe75773ca")
 	)
+	(wire
+		(pts
+			(xy 86.36 241.3) (xy 86.36 245.11)
+		)
+		(stroke
+			(width 0)
+			(type default)
+			(color 194 0 0 1)
+		)
+		(uuid "5a9d24f0-9654-460f-bbe2-7bca6ae5a6f5")
+	)
 	(bus
 		(pts
 			(xy 110.49 20.32) (xy 109.22 21.59)
@@ -27849,6 +27904,17 @@
 			(type default)
 		)
 		(uuid "601b9fd5-c9eb-410b-9085-2aad67e52d13")
+	)
+	(wire
+		(pts
+			(xy 86.36 250.19) (xy 86.36 256.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+			(color 194 0 0 1)
+		)
+		(uuid "601be32a-acbe-428a-8996-4be6243cb140")
 	)
 	(wire
 		(pts
@@ -28840,6 +28906,16 @@
 			(type default)
 		)
 		(uuid "716325c6-cfd9-41c2-bf86-ef154dc34278")
+	)
+	(wire
+		(pts
+			(xy 358.14 68.58) (xy 373.38 68.58)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "7183337c-9a8a-423c-8d3c-6e881483982d")
 	)
 	(wire
 		(pts
@@ -33644,11 +33720,12 @@
 	)
 	(wire
 		(pts
-			(xy 60.96 256.54) (xy 73.66 256.54)
+			(xy 60.96 256.54) (xy 86.36 256.54)
 		)
 		(stroke
 			(width 0)
 			(type default)
+			(color 194 0 0 1)
 		)
 		(uuid "c753a6a5-1258-4f0a-ac9c-bd8ad6d1be58")
 	)
@@ -37262,6 +37339,16 @@
 		)
 		(uuid "1ec9cdd0-4acb-4cb9-8a36-042ae0d65ee9")
 	)
+	(label "ZED_DB-"
+		(at 73.66 256.54 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "1ecb7e12-5191-4355-8f49-7e1a00cd7567")
+	)
 	(label "MSEL-"
 		(at 314.96 78.74 0)
 		(effects
@@ -40574,6 +40661,16 @@
 			(justify left bottom)
 		)
 		(uuid "bbf1abed-4b16-4136-b0e9-bfc408a8c132")
+		(property "Function" "(MDBSY for 1508) "
+			(at 355.346 67.31 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+					(italic yes)
+				)
+				(justify left)
+			)
+		)
 	)
 	(label "TGTMODE-"
 		(at 372.11 259.08 0)
@@ -42033,6 +42130,72 @@
 			(project "ZID_MAIN"
 				(path "/2be47242-6db6-4d8d-b590-8c682dee013e"
 					(reference "TP22")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:+5V")
+		(at 86.36 241.3 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "012f3885-279a-4ce5-9310-fa0589ea36b0")
+		(property "Reference" "#PWR047"
+			(at 86.36 245.11 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "+5V"
+			(at 89.408 239.776 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+					(color 194 0 0 1)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 86.36 241.3 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 86.36 241.3 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+5V\""
+			(at 86.36 241.3 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "1029c7d0-a288-4060-acdf-34e79004f533")
+		)
+		(instances
+			(project "ZID_MAIN"
+				(path "/2be47242-6db6-4d8d-b590-8c682dee013e"
+					(reference "#PWR047")
 					(unit 1)
 				)
 			)
@@ -45792,7 +45955,7 @@
 				)
 			)
 		)
-		(property "Value" "WS-RP2040-Zero"
+		(property "Value" "WS-RP2350-Zero2"
 			(at 334.01 83.566 0)
 			(effects
 				(font
@@ -48365,6 +48528,76 @@
 			(project "ZID_MAIN"
 				(path "/2be47242-6db6-4d8d-b590-8c682dee013e"
 					(reference "#PWR067")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R_Small_US")
+		(at 86.36 247.65 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "4372ad23-2447-4df8-9e62-898b6d8f7255")
+		(property "Reference" "R?"
+			(at 87.884 248.666 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+					(color 194 0 0 1)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "100k"
+			(at 87.884 244.094 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+					(color 194 0 0 1)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+			(at 86.36 247.65 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 86.36 247.65 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor, small US symbol"
+			(at 86.36 247.65 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "b5f671fc-6bea-4139-b9bb-8fe24cb00ba8")
+		)
+		(pin "2"
+			(uuid "77cca098-0ab8-491a-80ff-3ac5d0651f9e")
+		)
+		(instances
+			(project "ZID_MAIN"
+				(path "/2be47242-6db6-4d8d-b590-8c682dee013e"
+					(reference "R?")
 					(unit 1)
 				)
 			)
@@ -55526,7 +55759,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 73.66 256.54 270)
+		(at 87.63 256.54 270)
 		(mirror x)
 		(unit 1)
 		(exclude_from_sim no)
@@ -55535,7 +55768,7 @@
 		(dnp yes)
 		(uuid "7ca81e32-6cae-4bbb-97e4-ba0bf1591757")
 		(property "Reference" "TP11"
-			(at 77.724 256.54 90)
+			(at 91.694 256.54 90)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -55544,7 +55777,7 @@
 			)
 		)
 		(property "Value" "TestPoint"
-			(at 76.962 254 90)
+			(at 90.932 254 90)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -55553,7 +55786,7 @@
 			)
 		)
 		(property "Footprint" "TestPoint:TestPoint_THTPad_D1.0mm_Drill0.5mm"
-			(at 73.66 251.46 0)
+			(at 87.63 251.46 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -55562,7 +55795,7 @@
 			)
 		)
 		(property "Datasheet" "~"
-			(at 73.66 251.46 0)
+			(at 87.63 251.46 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -55571,7 +55804,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 73.66 256.54 0)
+			(at 87.63 256.54 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -55580,7 +55813,7 @@
 			)
 		)
 		(property "Function" "IO1"
-			(at 73.66 256.54 90)
+			(at 87.63 256.54 90)
 			(effects
 				(font
 					(size 1.27 1.27)
