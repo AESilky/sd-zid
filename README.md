@@ -8,10 +8,23 @@ The SBC is a full function Z80 single board computer that can run stand-alone pl
 When used as an SBC the target connection can be connected to a size-matched backplane to create a compact RC-Bus system. The backplane is laid out to allow mounting back-to-back.
 
 The PCB is a compact 4" x 5".
+<p align="center">
+  <img src="doc/assets/ZID_Main-wPODs.jpg" alt="Exp-BP w/OLED Panel" width="500">
+</p>
+This shows the ZID/SBC with a POD connected. The four POD alternatives provide different debugging orientations:
+
+* Horizontal cable exiting to the low pin-number side of the Z80
+* Horizontal cable exiting to the high pin-number side of the Z80
+* Vertical cable exiting so the ICD is on the low pin-number side of the Z80
+* Vertical cable exiting so the ICD is on the high pin-number side of the Z80
+
+The two ATF1508s and the ATF1504 are on the back side of the board. The compact JTAG connector is next to Z80.\
+(This happens to be a development board that has additional pin headers populated to allow connecting an analyzer and oscilloscope for monitoring. For example, the pins protruding from the left side of the board aren't typically there.)
+
 
 ## Features (ICD)
 
-The debugger probe plugs in in place of the Z80. Additionally, the debugger can be used for full function debugging of the SBC without any modifications to the board beyond 3 jumpers to select SBC vs External Target.
+The debugger probe plugs in in place of the Z80 on the Target board (the board being debugged). Additionally, the debugger can be used for full function debugging of the SBC without any modifications to the board beyond 3 jumpers to select SBC vs External Target.
 
 The debugger provides:
 
@@ -118,10 +131,12 @@ All of this is in a compact 4.0" x 5.0" board. The backplane matches the size wi
 
 ## Expansion Backplane
 
-When using the the SBC, even with full debugging, the Target connection can be used to connect to an expansion backplane to create a compact RC Bus system.
+When using the SBC, even with full debugging, the Target connection can be used to connect to an expansion backplane to create a compact RC Bus system.
+
 
 <p align="center">
-  <img src="doc/assets/ExpansionBackplane_BASE.jpg" alt="Expansion Backplane" width="500">
+This shows the backplane connected to the SBC via the Target and SBC-GPIO cables and mounted back to back.
+  <img src="doc/assets/ExpansionBackplane_BASE.jpg" alt="Expansion Backplane" width="720">
 </p>
 
 The backplane features:
@@ -212,14 +227,14 @@ The signals include:
 * Contrast
 * 5 Volt Power / Ground
 
-Using a compact TFT panel with Arduino Shield parallel signals (using an adaptor board):
 <p align="center">
-  <img src="doc/assets/ExpansionBackplane_TFT.jpg" alt="Exp-BP w/TFT Panel" width="500">
+Using a compact TFT panel with Arduino Shield parallel signals (using an adaptor board):
+  <img src="doc/assets/ExpansionBackplane_TFT.jpg" alt="Exp-BP w/TFT Panel" width="720">
 </p>
 
-Using larger OLED panel flat mounted (for a compact, self-contained, SBC):
 <p align="center">
-  <img src="doc/assets/ExpansionBackplane_OLED.jpg" alt="Exp-BP w/OLED Panel" width="500">
+Using larger OLED panel flat mounted (for a compact, self-contained, SBC):
+  <img src="doc/assets/ExpansionBackplane_OLED.jpg" alt="Exp-BP w/OLED Panel" width="720">
 </p>
 
 ### Keyboard Connection
