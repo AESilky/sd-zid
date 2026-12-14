@@ -18,6 +18,8 @@ do_delay:	.block	BYTE		; Flag 0/non-zero controling delay or not
 
 gpio_val:	.block	BYTE		; Memory backing for the GPIO
 
+run_sub:	.block	WORD		; If this is non-zero the main line will jump to it
+
 ; stack
 ;
 STK		.sect

@@ -48,6 +48,8 @@ tempaf:		.block	WORD
 tempsp:		.block	WORD
 asave:		.block	BYTE
 z80im:		.block	BYTE
+;
+;
 dc_stat_bits:	.block	BYTE		; Flag bits indicating: SBC, TgtMode Intrrpt, BrkSpec bad
 sspflag:	.block	BYTE		; Flag indicating a Single-Step was performed (non-zero)
 zflag:		.block	BYTE		; ZID state/status bits (see .inc for bits)
@@ -56,9 +58,7 @@ brk_pc:		.equ	$		; Full WORD location for the BRK PC
 brk_pc_l:	.block	BYTE		;  direct access to LOW byte
 brk_pc_h:	.block	BYTE		;  direct access to HIGH byte
 ;
-brk_pc_inf:	.block	BYTE		; Used to save the initial read from this port
-					; since each time the port is read it shifts
-
+sprst_inf:	.block	BYTE		; Used to save the read from the SPECIAL-RESET port
 ;
 ; Config and Breakpoint Information Storage Block w/Validation ('Verified Block')
 ; (Layout and validation documented in `storage.inc`)
@@ -73,44 +73,23 @@ vbus_f16:	.block	WORD		; Verified Block Fletcher-16 Sums
 ;; Breakpoint Information
 ;; !!! Order is important - This matches the order sent from DOC !!!
 ;;
-brksynconly:	.block	BYTE		; Sync Only (no break) BOOL
-brksoften:	.block	BYTE		; Break Soft (RST38) Enable BOOL
+brk_bdctrl:	.block	BYTE		; Break bits for the BD_CTRL port
+brk_ops:	.block	BYTE		; Break 2n and 1 Operation
+;;;
+brk_addr_1l:	.block	BYTE		; Break 1 ADDR L
+brk_addr_1h:	.block	BYTE		; Break 1 ADDR H
+brk_addr_2l:	.block	BYTE		; Break 2 ADDR L
+brk_addr_2h:	.block	BYTE		; Break 2 ADDR H
+brk_addr_3l:	.block	BYTE		; Break 3 ADDR L
+brk_addr_3h:	.block	BYTE		; Break 3 ADDR H
+brk_addr_4l:	.block	BYTE		; Break 4 ADDR L
+brk_addr_4h:	.block	BYTE		; Break 4 ADDR H
+brk_addr_en:	.block	BYTE		; Break Address Enables. LE=0 disables 2-4
+;;;
+brk_en:		.block	BYTE		; Break enable bits - and with addr_en
 ;;;
 brkdata:	.block	BYTE		; Data Value
 brkdatax:	.block	BYTE		; Data Don't Care
-bdataen:	.block	BYTE		; Data Enables: xxxxxxN1
-;;;
-brk1op:		.block	BYTE		; Break-1 Operation
-brkNop:		.block	BYTE		; Break-2N Operation
-;;; 4x Address Specifications -
-;;; 	ENABLE
-;;;	ADDR LOW
-;;;	ADDR HIGH
-;;;	ADDR L/H ENABLE [xxxxxxhl]
-;;;	(4 bytes)
-brk1en:		.block	BYTE		; Break-1 enabled flag (separate from the condition)
-brk1addr:	.equ	$
-brk1addrl:	.block	BYTE		; Break-1 Address Low
-brk1addrh:	.block	BYTE		; Break-1 Address High
-brk1addren:	.block	BYTE		; Break-1 Address H/L Enable
-;;;;
-brk2en:		.block	BYTE		; Break-2 enabled flag (separate from the condition)
-brk2addr:	.equ	$
-brk2addrl:	.block	BYTE		; Break-2 Address Low
-brk2addrh:	.block	BYTE		; Break-2 Address High
-brk2addren:	.block	BYTE		; Break-2 Address H/L Enable
-;;;;
-brk3en:		.block	BYTE		; Break-3 enabled flag (separate from the condition)
-brk3addr:	.equ	$
-brk3addrl:	.block	BYTE		; Break-3 Address Low
-brk3addrh:	.block	BYTE		; Break-3 Address High
-brk3addren:	.block	BYTE		; Break-3 Address H/L Enable
-;;;;
-brk4en:		.block	BYTE		; Break-4 enabled flag (separate from the condition)
-brk4addr:	.equ	$
-brk4addrl:	.block	BYTE		; Break-4 Address Low
-brk4addrh:	.block	BYTE		; Break-4 Address High
-brk4addren:	.block	BYTE		; Break-4 Address H/L Enable
 ;
 ;
 		.align	2

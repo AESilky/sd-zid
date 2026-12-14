@@ -80,7 +80,7 @@ nmivec:		.org	boot+66h
 		res	ZNMI_EN_B,a		;   disable NMI
 		out	(BRDCTRL),a
 		ld	hl,dc_stat_bits		; Getting NMI means we weren't in Target Mode
-		res	sf_tgtintrpt,(hl)	;   reset the status bit
+		res	sf_tgtresume,(hl)	;   reset the status bit
 		ld	sp,dbmstk		; Set the Debug Monitor Stack
 		ld	hl,rdyforcmd		; Push the address for
 		push	hl			;   handling the command
@@ -135,17 +135,17 @@ bahdlr:		.equ	$
 		ld	(tempsp),sp
 		ld	sp,tempsp
 		push	af			; we can now use AF and SP
-dbzent:		in	a,(SR_PC_L)		; read the PC (low) from the CPLD, as it gets corrupted by
-		ld	(brk_pc_l),a		; reads from the Special-Reset port
+dbzent:		in	a,(SR_PC_L)		; read the PC (low) from the CPLD
+		ld	(brk_pc_l),a		;  and save it
 		in	a,(SR_PC_H)		;  (high)
-		ld	(brk_pc_h),a
+		ld	(brk_pc_h),a		;  and save it
 		in	a,(SPRSTINFO)		; read the BRK/SS/ATTN status. this will allow us to see if the
-		ld	(brk_pc_inf),a		; reset is from a BRK/SS or ATTN, or if it is a full reset.
+		ld	(sprst_inf),a		;  reset is from a BRK/SS or ATTN, or if it is a full reset.
 		bit	ZNMI_EN_B,a		; When we initialize and the DOC is ready we set the NMI Enable bit...
 		jp	z,doinit		;  so, if not set do full initialization (treat as Hard Reset)
 		;
 		; We have enabled NMI, which means that we have initialized already,
-		; so this should be a Special Reset...
+		; so this should be a Special Reset (not a hard/board reset)...
 		;
 		; Check for SS, Break, or ATTN
 		; See if it is SS first (as BRK will also be indicated for SS)
@@ -153,7 +153,7 @@ dbzent:		in	a,(SR_PC_L)		; read the PC (low) from the CPLD, as it gets corrupted
 		bit	SSTEP_B,a
 		jr	nz,_ss
 		; Break (hard or soft) or Attention?
-		ld	a,(brk_pc_inf)
+		ld	a,(sprst_inf)
 		and	SR_ISHBRK_M|SR_ISSBRK_M|ATTN_ON_M
 		jr	nz,_brkattn
 		; Odd, It wasn't SS, BRK, or ATTN, but NMI Enable bit was on??? Go (re)init...
@@ -229,32 +229,43 @@ sr1:		; target: PC in DE, SP in HL, AF in BC
 sr_bsa:		;
 		; Was this SPRST from a breakpoint, single-step, or ATTN
 		;
-		ld	a,(brk_pc_inf)
+		ld	a,(sprst_inf)
 		bit	ATTN_ON_B,a
 		jr	nz,srattn	; DOC poked us, say we are ready and read a command...
 		and	SR_ISHBRK_M|SR_ISSBRK_M
 		ld	a,DMBRKHIT	; Hard or Soft Breakpoint =>
-		jp	nz,doc_statsend	; Send our status and go idle...
+		jp	nz,doc_brkssstop	; Clear 'resume target', send our status and go idle...
 		; Single-Step?
 		ld	a,(sspflag)
 		or	a
 		ld	a,DMSSDONE
-		jp	nz,doc_statsend	; Send our status and go idle...
+		jp	nz,doc_brkssstop	; Clear 'resume target', send our status and go idle...
 		;
 		; Odd... not SS??? Just fall through to saying we are ready and reading a command.
+		ld	a,(sprst_inf)	; reload this for below
 srattn:		;
 		; ATTN...
-		ld	hl,dc_stat_bits
-		ld	a,(brk_pc_inf)
-		res	sf_tgtintrpt,(hl)
-		bit	TGTMA_ATTN_B,a
+		and	TGTMA_ATTN_M
 		jp	z,rdyforcmd
-		set	sf_tgtintrpt,(hl)
+		; Target was interrupted by DOC wanting attention. Set the flag to resume.
+		ld	hl,dc_stat_bits
+		set	sf_tgtresume,(hl)
 		jp	rdyforcmd
 
 
 	.stitle	"DOC (Debug Operations Controller) Interaction"
 		.org	boot+0200h
+;;
+;; -------------
+;; `doc_opstop` clears the 'return to target' flag and sends OP DONE to DOC
+doc_opstop:	ld	a,DMOPDONE
+		; fall through to `doc_brkssstop
+;; -------------
+;; `doc_brkss_stat` let DOC know that a breakpoint was hit or Single-Step completed
+;; the proper status is already in 'A', but we need to clear the resume target flag
+doc_brkssstop:	ld	hl,dc_stat_bits
+		res	sf_tgtresume,(hl)
+		jr	doc_statsend
 ;;
 ;; -------------
 ;; `doc_opdone` sets A to OPERATION DONE OKAY status and falls into `doc_statsend`
@@ -266,7 +277,8 @@ doc_opdone:	ld	a,DMOPDONE
 ;; @Params
 ;;	A: Status to send (SBC indicator bit is or'ed in)
 ;; @Return
-;;	NO - This goes IDLE waiting for wake-up by DOC
+;;	NO - This either goes to the Target or
+;;	     goes IDLE waiting for wake-up by DOC
 ;;
 doc_statsend:	ld	hl,dc_stat_bits
 		or	(hl)
@@ -276,6 +288,10 @@ go_idle:	ld	sp,dbmstk
 attn_clr_chk:	in	a,(SPRSTINFO)
 		bit	ATTN_ON_B,a
 		jr	nz,attn_clr_chk
+		; ATTN is clear - See if we should return to the Target or Go Idle
+		ld	a,(dc_stat_bits)
+		and	sf_tgtresume_m
+		jp	nz,tgtgo
 		in	a,(BRDCTRL)
 		set	ZNMI_EN_B,a	; Now we can allow NMI
 		out	(BRDCTRL),a
@@ -427,6 +443,9 @@ doccmdprc:	; ZZZ - When we process more commands, maybe use a jump table?
 		cp	DCDBGRMP
 		jp	z,use_zid_mp
 		;
+		cp	DCSTOP
+		jp	z,do_stop
+		;
 		cp	DCNOP
 		jp	z,do_nop
 		;
@@ -560,6 +579,10 @@ do_stepwreg:	; TARGET STEP with REGISTERS
 		;
 do_step:	; TARGET STEP (from the current PC)
 		jp	tgtstep
+
+		.align	2
+do_stop:	; STOP Target (NO OPERATION, but reset flag to not restart target)
+		jp	doc_opstop
 
 		.align	2
 use_tgt_mp:	; Use TARGET Memory and Ports for Get/Put operations (the default)
@@ -865,24 +888,7 @@ _tinbyte:	ld	sp,dbmstk
 ;;	Nothing
 ;;
 brk_config:	ld	ix,brkspec_vblk		; point to base of Breaks Spec VBlock
-		xor	a
-		ld	e,a			; accumulate break control bits in E
-		or	(ix+i_brk_sync)		;  SYNC ONLY?
-		jr	z,.bc_01
-		set	SYNCONLY_B,e
-		xor	a
-.bc_01:		or	(ix+i_brk_soft)
-		jr	z,.bc_02
-		set	SOFTBRK_EN_B,e
-.bc_02:		ld	a,(ix+i_brk_den)	;  Use Data?
-		bit	0,a
-		jr	z,.bc_03
-		set	BRK1USED_B,e
-.bc_03:		bit	1,a
-		jr	z,.bc_04
-		set	BRK2USED_B,e
-.bc_04:		; E now contains the Break Control bits in the BRDCTRL
-		ld	a,e
+		ld	a,(ix+i_brk_bd_ctrl)	;  Bits that go to BD_CTRL
 		out	(BRDCTRL),a		;  BRDCTRL also contains the NMI En, but it gets set later
 		;
 		; Configure the Data
@@ -895,73 +901,42 @@ brk_config:	ld	ix,brkspec_vblk		; point to base of Breaks Spec VBlock
 		; Break 1 & 2n Operation
 		;  (note: CPLD allows setting Address Don't Care, but we aren't supporting it in software)
 		;
-		ld	a,(ix+i_brkn_op)
-		sla	a			;  Shift-Left 4
-		sla	a
-		sla	a
-		sla	a
-		or	080h			;  set the 'Use Address' bit
-		; If Break 1 isn't enabled, leave the OP as 0 (disabled).
-		; The other Breaks are disabled by disabling the LOW ADDR if any of 2..4 are enabled.
-		bit	0,(ix+i_brk1_aen)
-		jr	z,.bc_05
-		or	(ix+i_brk1_op)
-		or	08h
-.bc_05:		; A has OP.
+		ld	a,(ix+i_brk_ops)
 		out	(BRKCTRL),a
 		;
 		; Break 1 ADDR
 		;
-		ld	b,(ix+i_brk1_aen+ibaen_addrh)
-		ld	a,(ix+i_brk1_aen+ibaen_addrl)
+		ld	b,(ix+i_brk_a1h)
+		ld	a,(ix+i_brk_a1l)
 		ld	c,BRKADDR1		;  need to use C for output to put B on the upper addr
 		out	(c),a
 		;
 		; Break 2 ADDR
 		;
-		ld	b,(ix+i_brk2_aen+ibaen_addrh)
-		ld	a,(ix+i_brk2_aen+ibaen_addrl)
+		ld	b,(ix+i_brk_a2h)
+		ld	a,(ix+i_brk_a2l)
 		inc	c
 		out	(c),a
 		;
 		; Break 3 ADDR
 		;
-		ld	b,(ix+i_brk3_aen+ibaen_addrh)
-		ld	a,(ix+i_brk3_aen+ibaen_addrl)
+		ld	b,(ix+i_brk_a3h)
+		ld	a,(ix+i_brk_a3l)
 		inc	c
 		out	(c),a
 		;
 		; Break 4 ADDR
 		;
-		ld	b,(ix+i_brk4_aen+ibaen_addrh)
-		ld	a,(ix+i_brk4_aen+ibaen_addrl)
+		ld	b,(ix+i_brk_a4h)
+		ld	a,(ix+i_brk_a4l)
 		inc	c
 		out	(c),a
 		;
 		; Address Enables (remember, Break 2..4 are disabled by not enabling LOW ADDR)
 		;
-		xor	a
-		bit	0,(ix+i_brk4_aen)
-		jr	z,.bc_en3
-		; BRK4 Enabled
-		or	(ix+i_brk4_aen+ibaen_ahlen)
-		sla	a
-		sla	a
-.bc_en3:	; BRK3 Enabled?
-		bit	0,(ix+i_brk3_aen)
-		jr	z,.bc_en2
-		or	(ix+i_brk3_aen+ibaen_ahlen)
-.bc_en2:	sla	a
-		sla	a
-		; BRK2 Enabled?
-		bit	0,(ix+i_brk2_aen)
-		jr	z,.bc_en1
-		or	(ix+i_brk2_aen+ibaen_ahlen)
-.bc_en1:	sla	a
-		sla	a
-		; BRK1 Enables (always used - Break 1 is disabled using the OP)
-		or	(ix+i_brk1_aen+ibaen_ahlen)
-		; Address enables now in A
+		ld	a,(ix+i_brk_aen)
+		and	(ix+i_brk_en)
+		; Address Enables combined with Break Enables now in A
 		out	(BRKADEN),a
 		;
 		; Breakpoints are now set up.

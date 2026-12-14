@@ -96,11 +96,13 @@ init2:		; don't fill the ram (ram test leaves some data to look at)
 		ld	c,MMU_BASE
 		ld	a,MEM_RAM_SEL|7	; Map RAM Region-7 into Block-1 (same as DEBUG)
 		out	(c),a
-		; Clear the two locations we actually use and set the stack
+		; Clear the four locations we actually use and set the stack
 		ld	sp,sbcstk
 		xor	a
 		ld	(do_delay),a
 		ld	(gpio_val),a
+		ld	(run_sub),a
+		ld	(run_sub+1),a
 		;
 		; put some interesting values in the ALT registers and IX
 		di
@@ -160,6 +162,9 @@ main:		; Do something interesting...
 		dec	a		; put FF in our 'do delay' value
 		ld	(do_delay),a	; debugger can set to 0 to avoid the delay loop
 		ld	c,SBC_GPIO
+		jr	m1
+
+		.align	5	; Align to make it easy to jump back to here
 m1:		ld	e,l
 		call	swapends	; have bit-0 change the slowest on the out pins
 		out	(c),d		; port write (something to test break with)
@@ -169,11 +174,28 @@ m1:		ld	e,l
 		inc	l
 		ld	a,(do_delay)	; see if we should delay (also something to test break with)
 		or	a
-		jr	z,m1		; no delay =>
+		jr	z,m_cont	; no delay =>
 		ld	b,a		; amount to delay
 		; delay a bit
-m2:		djnz	m2
-		jr	m1
+m2:		nop
+		djnz	m2
+		ld	b,a
+m3:		nop
+		djnz	m3
+		ld	b,a
+m4:		nop
+		djnz	m4
+		ld	b,a
+m5:		nop
+		djnz	m5
+m_cont:		; See if they want us to run something
+		ld	iy,run_sub
+		ld	a,(iy+0)
+		or	(iy+1)
+		jr	z,m1
+		; They do have something to run.
+		ld	iy,(run_sub)
+		jp	(iy)
 
 
 		.align	8

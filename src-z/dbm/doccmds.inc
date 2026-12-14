@@ -110,10 +110,17 @@ DCATERR		.equ	085h
 ; breakpoint spec structure
 ;
 ; DM Reads from the data register:
-; 27 BYTES: 4:VBLK, 2:Break-Ctrl, 3:Data+DC+Use, 2:B1OP+BnOP, 4x4:Brk-Addr 
+; 17 BYTES: 4:VBLK, 13:BreakSpec 
 ;
 DCPBRKSPEC	.equ	086h
-DCPBRKSPEC_DL	.equ	27
+DCPBRKSPEC_DL	.equ	17
+
+; --------------
+; STOP - Stop target execution.
+; 
+; This stops the target. It is treated as a NOP if the target wasn't running.
+;
+DCSTOP		.equ	087h
 
 ; --------------
 ; GET the complete set of registers (a different command can be used to just

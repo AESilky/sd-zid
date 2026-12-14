@@ -18,5 +18,5 @@ SBC_RAMPC	.equ	080h
 ;
 	.global do_delay	; Flag to control doing delay loop or not
 	.global gpio_val	; Last value of GPIO
-	
+	.global	run_sub		; Optional subroutine location
 	.global sbcstk		; SBC stack (top)
