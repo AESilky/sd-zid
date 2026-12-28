@@ -120,7 +120,7 @@ stall_on_done:
 ;
 PUBLIC start:
 .wrap_target
-    wait    THEN_CLR irq OPMGR_DATA_TRG side 0; Wait for the DBUS SM to wake us
+    wait    THEN_CLR irq OPMGR_DATA_TRG ; Wait for the DBUS SM to wake us
     mov     x,status                    ; WR flag into X
     jmp     !x data_in
 data_out:
@@ -207,7 +207,7 @@ done:
 ;
 PUBLIC start:
 .wrap_target
-    wait    THEN_CLR irq CTRL_OUT_TRG side 0; Wait for the DBUS SM to wake us
+    wait    THEN_CLR irq CTRL_OUT_TRG   ; Wait for the DBUS SM to wake us
 data_out:
     irq     wait CTRL_NEEDED_CIRQ       ; tell CPU that we need data
     mov     osr,rxfifo[DATA_SLOT]       ; get data from register slot

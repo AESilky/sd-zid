@@ -36,7 +36,7 @@ static volatile bool _modinit_called;
 
 static volatile bool _dm_alive;             // The Debug Monitor is Alive
 static volatile bool _tgt_is_sbc;           // The Target is the Single-Board-Computer
-static volatile bool _tgt_was_intruptd;     // The Target was running when ATTN received
+static volatile bool _tgt_will_resume;      // The Target was running when ATTN received and will resume
 static volatile bool _dm_brk_spec_needed;   // The DM has indicated that the Break Spec needs to be sent
 static volatile dmc_cmd_op_t _cmd_last;     // The last command operation (for debugging)
 static volatile dmc_cmd_op_t* _cmd_op;      // The command operation to perform/in-process
@@ -157,11 +157,11 @@ static ctrl_hdlr_action_t _ctrl_wr_hdlr(uint8_t v) {
         handled = CHA_WRITE_HANDLED;
         _dm_alive = true;
         // Mask the SBC bit out (other status values might include it - those three are guaranteed to)
-        dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTINTR_M | DMSTATSBC_M));
+        dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTRESUME_M | DMSTATSBC_M));
         // IDLE, READING COMMAND, and COMMAND DONE are guaranteed to include the additional status bits
         if (dms == DMIDLE || dms == DMOKCMDRD || dms == DMOPDONE) {
             _tgt_is_sbc = ((v & DMSTATSBC_M) != 0); // Assure that it's a BOOL
-            _tgt_was_intruptd = ((v & DMTGTINTR_M) != 0);
+            _tgt_will_resume = ((v & DMTGTRESUME_M) != 0);
             _dm_brk_spec_needed = ((v & DMSTATCFG_M) != 0);
         }
         if (dms == DMOKCMDRD) {
@@ -358,6 +358,22 @@ uint8_t dmc_op_request(dmc_cmd_op_t* cmdop) {
     return (0);
 }
 
+static const char* _op_state_names[] = {
+    "UNINITIALIZED",
+    "REQUESTING",
+    "PENDING",
+    "INPROCESS",
+    "COMPLETED",
+    "CANCELLED",
+    "OTHER-IS-IP",   // Another operation is in process
+    "ERROR",
+    "UNKNOWN"
+};
+const char* dmc_op_state_name(dmc_cmd_op_state_t state) {
+    int ndx = (int)state % 9;
+    return _op_state_names[ndx];
+}
+
 bool dmc_brks_needed() {
     return _dm_brk_spec_needed;
 }
@@ -366,8 +382,8 @@ bool dmc_tgt_is_sbc() {
     return _tgt_is_sbc;
 }
 
-bool dmc_tgt_was_interrupted() {
-    return _tgt_was_intruptd;
+bool dmc_tgt_will_resume() {
+    return _tgt_will_resume;
 }
 
 // ====================================================================

@@ -19,8 +19,8 @@ extern "C" {
 
 /**
  * @brief The Hardware Runtime defines a `core1_main` which is run
- * by the `start_core1` function. That controls the Board's high-level
- * functionality.
+ * by the `start_core1` function. This is the handoff between the
+ * Hardware Runtime and the Applications.
  */
 extern void core1_main(void);
 

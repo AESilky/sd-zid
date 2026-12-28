@@ -291,6 +291,13 @@ void _irq_dma_pio() {
 
     if (get_core_num() != 0) panic("DMA Completion ISR handled by Core 1");
 
+    uint32_t ints0 = dma_hw->ints0;
+    uint32_t ints1 = dma_hw->ints1;
+    uint32_t intr = dma_hw->intr;
+    if (ints0 == 0) {
+        panic("DMA_IRQ_0 entered with ints0=0 (ints1=0x%04x, intr=0x%04x)", ints1, intr);
+    }
+
     // Disable the MSEL-OpManager while we handle the end of transfer
     pio_sm_set_enabled(PIOBLK_MSELOPMGR, PIO_MSELOPMGR_SM, false);
     // See which one is done.
