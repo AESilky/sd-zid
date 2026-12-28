@@ -1,0 +1,27 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+    ],
+    "settings": {
+        "cSpell.words": [
+            "allbin",
+            "argi",
+            "asmtest",
+            "ccbits",
+            "dasm",
+            "datest",
+            "disasm",
+            "dispbyte",
+            "disstr",
+            "hlixiy",
+            "kbits",
+            "ldai",
+            "rlca",
+            "rrca",
+            "stmts"
+        ],
+        "cmake.buildTask": true
+    }
+}
