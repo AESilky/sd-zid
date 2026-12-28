@@ -1,5 +1,5 @@
 /**
- * Number Base support - TYPE Definitions.
+ * Number Value Provider support - TYPE Definitions.
  *
  * Copyright 2026 AESilky
  * SPDX-License-Identifier: MIT License

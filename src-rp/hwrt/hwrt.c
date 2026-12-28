@@ -125,7 +125,7 @@ bool attn_is_set() {
  */
 static void _core1_started(cmt_msg_t* msg) {
     static bool _core1_started = false;
-    // Make sure we aren't already started and that we are being called from core-0.
+    // Make sure we aren't already started and that we are being called from core-1.
     if (_core1_started || 1 != get_core_num()) {
         board_panic("!!! `_core1_started` called more than once or on the wrong core. Core is: %hhd !!!", get_core_num());
     }

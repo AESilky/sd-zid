@@ -94,7 +94,7 @@ static inline pio_sm_config msel_opmgr_program_get_default_config(uint offset) {
 
 static __pio_const uint16_t unxpctd_data_op_program_instructions[] = {
             //     .wrap_target
-    0x30c4, //  0: wait   1 irq, 4               [16]
+    0x20c4, //  0: wait   1 irq, 4
     0xa025, //  1: mov    x, status
     0x0025, //  2: jmp    !x, 5
     0xc020, //  3: irq    wait 0
@@ -221,7 +221,7 @@ static inline pio_sm_config ctrl_op_in_program_get_default_config(uint offset) {
 
 static __pio_const uint16_t ctrl_op_out_program_instructions[] = {
             //     .wrap_target
-    0x30c2, //  0: wait   1 irq, 2               [16]
+    0x20c2, //  0: wait   1 irq, 2
     0xc020, //  1: irq    wait 0
     0x8098, //  2: mov    osr, rxfifo[0]
     0x6708, //  3: out    pins, 8                [7]

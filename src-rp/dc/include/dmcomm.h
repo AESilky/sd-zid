@@ -78,6 +78,15 @@ extern bool dmc_op_inprocess();
 extern uint8_t dmc_op_request(dmc_cmd_op_t* cmdop);
 
 /**
+ * @brief Printable name for a given state
+ * @ingroup debugcontrol
+ * 
+ * @param state The state 
+ * @return const char* String name
+ */
+extern const char* dmc_op_state_name(dmc_cmd_op_state_t state);
+
+/**
  * @brief Status of whether the DM needs the Breaks Spec updated
  * @ingroup debugcontrol
  * 
@@ -108,7 +117,7 @@ extern bool dmc_tgt_is_sbc();
  * 
  * @return bool `true` if Target was interrupted by ATTN
  */
-extern bool dmc_tgt_was_interrupted();
+extern bool dmc_tgt_will_resume();
 
 /**
  * @brief Initialize the module. Must be called once/only-once before module use.

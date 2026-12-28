@@ -210,9 +210,10 @@ extern void dm_port_get(uint16_t cnt, msg_handler_fn on_cmplt1);
  *
  * The dc_mp_opbuf must contain the address, byte count (0=256), and values.
  *
- * @param cnt The number of bytes to get (1 to 256)
+ * @param cnt The number of bytes to put (1 to 256)
+ * @param on_cmplt1 Message Handler function called on completion.
  */
-extern void dm_port_put(uint16_t cnt);
+extern void dm_port_put(uint16_t cnt, msg_handler_fn on_cmplt1);
 
 /**
  * @brief Send all Z80 registers to the Debug Monitor.
@@ -300,7 +301,7 @@ extern bool dm_tgt_is_sbc();
  * 
  * @return const char* 
  */
-extern const char* dm_ver();
+extern const char* dm_ver_str();
 
 /**
  * @brief Get the DM Version string by making a call to the DM
@@ -313,7 +314,7 @@ extern const char* dm_ver();
  * To get the last version retrieved (cached - not forcing a call to the DM)
  * use `dm_ver`.
  * 
- * @see `dm_ver()`
+ * @see `dm_ver_get()`
  * 
  * @param on_cmplt1 Message handler to be called on complete 
  */

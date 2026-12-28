@@ -701,9 +701,9 @@ static int _exec_dm_simulate(int argc, char** argv, const char* unparsed) {
     volatile const dmc_cmd_op_t* cop = dmc_op_current();
     volatile const dmc_cmd_op_t* col = dmc_op_last();
     if (cip) {
-        SHPF(" DM current operation: %02X  state: %02X\n", (uint8_t)cop->cmd, (uint8_t)cop->state);
+        SHPF(" DM current operation: %02X  state: %02X %s\n", (uint8_t)cop->cmd, (uint8_t)cop->state, dmc_op_state_name(cop->state));
     }
-    SHPF(" DM last operation   : %02X  state: %02X\n", (uint8_t)col->cmd, (uint8_t)col->state);
+    SHPF(" DM last operation   : %02X  state: %02X %s\n", (uint8_t)col->cmd, (uint8_t)col->state, dmc_op_state_name(col->state));
     SHPC('\n');
     return (retval);
 }
@@ -735,7 +735,7 @@ static int _exec_dm_version(int argc, char** argv, const char* unparsed) {
         }
     }
     else {
-        const char* ver_str = dm_ver();
+        const char* ver_str = dm_ver_str();
         // Set up a msg the same way the dm_ver_get does for a callback
         cmt_msg_t msg;
         msg.data.v32_vp.val.v32 = DMC_COS_COMPLETED;
@@ -1424,7 +1424,7 @@ static int _exec_out(int argc, char** argv, const char* unparsed) {
         argc--; argv++; // Next arg
     }
     dc_mp_opbuf_fill(addr, lowByte(cnt));
-    dm_port_put(cnt);
+    dm_port_put(cnt, NULL);
 FINALLY_:
     return (retval);
 }

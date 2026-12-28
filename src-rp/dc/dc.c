@@ -61,11 +61,13 @@ static volatile bool _dm_sim;                   // Simulate DM activity to allow
 static volatile uint8_t _dm_sim_bval;           //  simulation byte value
 static volatile uint16_t _dm_sim_wval;          //  simulation word value
 static volatile dm_stat_val_t _dm_status;       // The Debug Monitor's status
-static volatile char _dm_ver[DM_VERSION_LEN];   // DM version
+static volatile dmmode_t _mode;                 // The current mode (UNKNOWN/DEBUG/TARGET/ERROR)
+
+volatile char dm_ver[DM_VERSION_LEN];   // DM version
 volatile dm_mp_opbuf_t dm_mp_opbuf;             // DM memory/port operation buffer
 volatile dm_brkcfg_vb_t dm_brk_spec_vb;         // Breakpoints Spec within a Verified Block w/dirty flag
+
 static int _dm_brk_vblk_len;                      //  size of the Verified Block
-static volatile dmmode_t _mode;                 // The current mode (UNKNOWN/DEBUG/TARGET/ERROR)
 
 static volatile dm_op_func _on_brkspec_cmplt;   // The Operation Function to call when sending the Break Spec is complete
 static volatile msg_handler_fn _on_brkspec_cmplt1;
@@ -117,7 +119,7 @@ static void _fmt_word(char* buf, uint16_t v);
 // ====================================================================
 
 static void _dm_ver_rad(void* d) { // Run after delay
-    _dm_cmd_request(DMVER, NULL, 0, NULL, 0, (volatile uint8_t*)_dm_ver, DM_VERSION_LEN - 1, _oc_dmver, NULL, NULL);
+    _dm_cmd_request(DMVER, NULL, 0, NULL, 0, (volatile uint8_t*)dm_ver, DM_VERSION_LEN - 1, _oc_dmver, NULL, NULL);
 }
 
 
@@ -141,7 +143,6 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
     dm_stat_val_t v = (dm_stat_val_t)msg->data.value8u;
     if (v & DM_CMDSTAT_IND) {
         // Debug Monitor sent a status
-        _mode = DMM_DEBUG;
         if ((v & DMRSTEXEC) == DMRSTEXEC) {
             // The DM executed an unexpected RST command (an error). The DM can actually
             // still accept commands, but we want to let the user know that something
@@ -150,7 +151,7 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
             goto FINALLY_;
         }
         // Mask the SBC and other status bits out (other status values might include them)
-        dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTINTR_M | DMSTATSBC_M));
+        dm_stat_val_t dms = (dm_stat_val_t)(v & ~(DMSTATCFG_M | DMTGTRESUME_M | DMSTATSBC_M));
         _dm_status = dms;
         switch (dms) {
         case DMIDLE:
@@ -177,6 +178,7 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
         case DMOPDONE:
             // DM is responding to us, saying it finished the command
             // We also get a Command Done message.
+            _mode = ((v & DMTGTRESUME_M) ? DMM_TARGET : DMM_DEBUG);
             if (_dm_sim) {
                 cmt_msg_t oc_msg;
                 int32_t delay = DMSIM_STATnDLY;
@@ -189,6 +191,7 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
             break;
         case DMSSDONE:
             // DM Single-Step (requested) done
+            _mode = DMM_DEBUG;
             if (_dm_sim) {
                 // Simulate a step by incrementing the PC
                 zregWv_t pc = regpc_gv();
@@ -203,6 +206,7 @@ static void _handle_dm_statusrcvd(cmt_msg_t* msg) {
             break;
         case DMBRKHIT:
             // DM hit a breakpoint
+            _mode = DMM_DEBUG;
             // Get ALL the registers and let them know a break was hit
             dm_getallreg(_oc1_dm_brk_hit);
             break;
@@ -416,11 +420,11 @@ static volatile const dmc_cmd_op_t* _oc_sanity_check(const char* cmd_str, dm_cmd
     //
     // Sanity check that the command requested is the one completed.
     if (cmd != cmd_expected) {
-        shell_printferr("%s: Command completed is not as expected. Complete: %02X  Expected: %02X\n", cmd_str, cmd, cmd_expected);
+        shell_printferr("Operation: %s - Completed is not the one expected. Complete: %02X  Expected: %02X\n", cmd_str, cmd, cmd_expected);
         goto ERROR_;
     }
     if (state != DMC_COS_COMPLETED && state != DMC_COS_CANCELLED) {
-        shell_printferr("%s: State not COMPLETED or CANCELLED: %02X\n", cmd_str, state);
+        shell_printferr("Operation: %s - State not COMPLETED or CANCELLED: %02X\n", cmd_str, state);
         goto ERROR_;
     }
     return dm_op;
@@ -660,7 +664,7 @@ ERROR_:
 static void _oc_dmver(cmt_msg_t* msg) {
     // The version has been received
     volatile const dmc_cmd_op_t* dm_op = _oc_sanity_check("VERSION", DMVER, msg);
-    _dm_ver[DM_VERSION_LEN - 1] = 0;
+    dm_ver[DM_VERSION_LEN - 1] = 0;
 
     if (!dm_op) {
         goto ERROR_;
@@ -669,7 +673,7 @@ static void _oc_dmver(cmt_msg_t* msg) {
         // Put the version string buffer in the VPTR of the Data
         cmt_msg_t msg_oc1;
         msg_oc1.data.v32_vp.val.v32u = (uint32_t)dm_op->state;
-        msg_oc1.data.v32_vp.vptr = (void*)&_dm_ver;
+        msg_oc1.data.v32_vp.vptr = (void*)&dm_ver;
         cmt_exec1_init(&msg_oc1, dm_op->on_cmplt1);
         post_core1(&msg_oc1);
     }
@@ -707,7 +711,7 @@ static void _oc1_dm_ssdone(cmt_msg_t* msg) {
 const volatile char* dc_banner() {
     // The banner is intended to be temporary, so we use the Prompt Buffer to build it.
     strcpy((char*)_promptbuf, dcm_banner);
-    strcat((char*)_promptbuf, (const char*)_dm_ver);
+    strcat((char*)_promptbuf, (const char*)dm_ver);
     strcat((char*)_promptbuf, "\n\n");
     return _promptbuf;
 }
@@ -794,8 +798,8 @@ void dm_port_get(uint16_t cnt, msg_handler_fn on_cmplt1) {
     _dm_cmd_request(DMGP, &(dm_mp_opbuf.addrL), WORD + BYTE, NULL, 0, (volatile uint8_t*)&dm_mp_opbuf.buf, cnt, _oc_portget, on_cmplt1, NULL);
 }
 
-void dm_port_put(uint16_t cnt) {
-    _dm_cmd_request(DMPP, &(dm_mp_opbuf.addrL), WORD + BYTE + cnt, NULL, 0, NULL, 0, _oc_portput, NULL, NULL);
+void dm_port_put(uint16_t cnt, msg_handler_fn on_cmplt1) {
+    _dm_cmd_request(DMPP, &(dm_mp_opbuf.addrL), WORD + BYTE + cnt, NULL, 0, NULL, 0, _oc_portput, on_cmplt1, NULL);
 }
 
 void dm_putallreg(msg_handler_fn on_cmplt1) {
@@ -862,12 +866,12 @@ bool dm_tgt_is_sbc() {
     return dmc_tgt_is_sbc();
 }
 
-const char* dm_ver() {
-    return (const char*)_dm_ver;
+const char* dm_ver_str() {
+    return (const char*)dm_ver;
 }
 
 void dm_ver_get(msg_handler_fn on_cmplt1) {
-    _dm_cmd_request(DMVER, NULL, 0, NULL, 0, (volatile uint8_t*)_dm_ver, DM_VERSION_LEN - 1, _oc_dmver, on_cmplt1, NULL);
+    _dm_cmd_request(DMVER, NULL, 0, NULL, 0, (volatile uint8_t*)dm_ver, DM_VERSION_LEN - 1, _oc_dmver, on_cmplt1, NULL);
 }
 
 uint32_t reg_num_valprov(const char* str, repsize_t sz, valstatus_t* status) {
@@ -975,7 +979,7 @@ int dc_modinit() {
     dm_brk_spec_vb.dirty = true;
 
     // ZERO the Version
-    memset((void*)_dm_ver, 0, DM_VERSION_LEN);
+    memset((void*)dm_ver, 0, DM_VERSION_LEN);
     cmt_run_after_ms(500, _dm_ver_rad, NULL);
 
     _mode = DMM_DEBUG;

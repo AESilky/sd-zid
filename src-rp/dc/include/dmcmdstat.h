@@ -25,9 +25,9 @@ typedef enum DM_STATUS_VAL_ {
     DMCMDUK     = 0xF8,     // Requested command unknown
     DMRSTEXEC   = 0xFE,     // DM executed a RST instruction (ERROR)
 } dm_stat_val_t;
-#define DMSTATSBC_M 0x01    //  Bit added to status if target is SBC
-#define DMTGTINTR_M 0x02    //  Bit added to status if Target Mode was interrupted
-#define DMSTATCFG_M 0x04    //  Bit added if Break and other Config is needed 
+#define DMSTATSBC_M     0x01    //  Bit added to status if target is SBC
+#define DMTGTRESUME_M   0x02    //  Bit added to status if Target Mode will be resumed
+#define DMSTATCFG_M     0x04    //  Bit added if Break and other Config is needed 
 
 
 /**
@@ -166,5 +166,9 @@ typedef struct __attribute__((packed)) BRKS_VBLK_S_ {
     uint16_t        fletcher16;
     dmbrk_spec_s    brks_spec;
 }  brkcfg_vblk_t;
+
+
+/** @brief MMU Port Base (upper address specifies the Block) */
+#define MMU_PORT_BASE 0x10
 
 #endif // DMCMDSTAT_H_
