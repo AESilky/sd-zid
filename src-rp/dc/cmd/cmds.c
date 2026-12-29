@@ -154,7 +154,7 @@ static bool _uc;                        // Use uppercase
 // Local/Private Declarations
 // ====================================================================
 static void _disasm_c(cmt_msg_t* msg);
-static void _disasm_err();
+static void _disasm_err(zda_ctx_t* ctx);
 
 
 // ====================================================================
@@ -179,14 +179,14 @@ static const char* _flagbits(zregBv_t f) {
 
 // === Standard Methods
 
-static void _disasm_ab() {
+static void _disasm_ab(zda_ctx_t* ctx) {
     // Print the address and bytes (adding blank space for non-bytes)
     int bi = 0; // Byte index
     int mtb = 4; // Assume 4 total bytes
-    num_valstr_nb_eb(cmd_prnbuf, _da_ctx.ctx.addr, RS_WORD, _wcfg.uc.v.bval);
+    num_valstr_nb_eb(cmd_prnbuf, ctx->addr, RS_WORD, _wcfg.uc.v.bval);
     SHPF("%s ", cmd_prnbuf);
-    while (bi < _da_ctx.ctx.bi) {
-        num_valstr_nb_eb(cmd_prnbuf, _da_ctx.ctx.d[bi], RS_BYTE, _uc);
+    while (bi < ctx->bi) {
+        num_valstr_nb_eb(cmd_prnbuf, ctx->d[bi], RS_BYTE, _uc);
         SHPF("%s ", cmd_prnbuf);
         bi++; mtb--;
     }
@@ -196,12 +196,21 @@ static void _disasm_ab() {
         SHPS(dcm_sps(blnkbytewdth));
     }
 }
+
 static void _disasm_cmplt() {
     if (_da_ctx.on_cmplt) {
         _da_ctx.on_cmplt(&_da_ctx);
         _da_ctx.on_cmplt = NULL;
     }
 }
+
+static void _disasm_list(zda_ctx_t* ctx) {
+    _disasm_ab(ctx); // Print address and bytes
+    // Print the statement and the comment
+    const char* cmnt_ind = (*ctx->comment ? sc : mtstr);
+    SHPF("%s\t\t%s%s\n", ctx->stmt, cmnt_ind, ctx->comment);
+}
+
 /** Continue disassembly with data */
 static void _disasm_c_d(cmt_msg_t* msg) {
     // Continue the disassembly, now with data
@@ -219,16 +228,13 @@ static void _disasm_c_d(cmt_msg_t* msg) {
         s = zda_next(&(_da_ctx.ctx), b);
     }
     if (s < 0) {
-        _disasm_err();
+        _disasm_err(&(_da_ctx.ctx));
         _disasm_cmplt();
         goto ERR_;
     }
     else if (s == 0) {
         // The statement is complete. Print it.
-        _disasm_ab(); // Print address and bytes
-        // Print the statement and the comment
-        const char* cmnt_ind = (*_da_ctx.ctx.comment ? sc : mtstr);
-        SHPF("%s\t\t%s%s\n", _da_ctx.ctx.stmt, cmnt_ind, _da_ctx.ctx.comment);
+        _disasm_list(&(_da_ctx.ctx));
         // See if we should disassemble more statements
         _da_ctx.stmt_cnt--;
         if (_da_ctx.stmt_cnt > 0) {
@@ -257,18 +263,20 @@ static void _disasm_c(cmt_msg_t* msg) {
     dc_mp_opbuf_fill(addr, bc);
     dm_mem_get(bc, _disasm_c_d);
 }
-static void _disasm_err() {
-    _disasm_ab(); // Print address and bytes
-    int s = _da_ctx.ctx.status;
+
+static void _disasm_err(zda_ctx_t* ctx) {
+    _disasm_ab(ctx); // Print address and bytes
+    int s = ctx->status;
     if (s == ZDAE_INVALID_INSTRUCTION) {
-        zda_invalid(&(_da_ctx.ctx));
-        SHPF("%s\t; %s", _da_ctx.ctx.stmt, _da_ctx.ctx.comment);
+        zda_invalid(ctx);
+        SHPF("%s\t; %s", ctx->stmt, ctx->comment);
     }
     else {
         SHPF("Disassembler error: %d", s);
     }
     SHPC(nl);
 }
+
 /**
  * @brief Disassemble from a starting address for a number of statements
  * 
@@ -276,6 +284,7 @@ static void _disasm_err() {
  * @param count The number of statements to disassemble
  * @param uc Uppercase flag (true for uppercase)
  * @param on_cmplt Completion function called when complete
+ * @param data User data value to put in the context (available to the completion routine)
  */
 static void _disasm(uint16_t addr, uint16_t count, bool uc, cmplt_fn on_cmplt, void* data) {
     _da_ctx.stmt_cnt = count;
@@ -827,6 +836,50 @@ FINALLY_:
     return (retval);
 }
 
+static int _exec_dasm_cli(int argc, char** argv) {
+    // This reads bytes from the command line and disassembles them.
+    //  argc and argv have already been advanced to the first byte
+    //
+    // First, run through all the values to make sure they are valid
+    valstatus_t status;
+    uint8_t b;
+    for (int i = 0; i < argc; i++) {
+        b = _val_provider(*(argv + i), RS_BYTE, &status);
+        if (status != VP_OK) {
+            shell_printferr("%s '%s'\n", *(argv+i));
+            return (-1);
+        }
+    }
+    // Okay, they are all valid bytes. Start calling the disassemble.
+    uint16_t addr = 0;
+    zda_ctx_t ctx;
+    for (int i = 0; i < argc; i++) {
+        b = _val_provider(*(argv + i), RS_BYTE, &status);
+        // no need to check status - all arguments were checked above
+        int8_t s = zda_begin(&ctx, addr, b, _wcfg.uc.v.bval);
+        if (s == 0) {
+            goto NEXT_X_;
+        }
+        while (s > 0 && ++i < argc) {
+            // feed the disassembler additional bytes
+            // s indicates the minimum needed, but we only feed one at a time
+            addr++; // move to next address
+            b = _val_provider(*(argv + i), RS_BYTE, &status);
+            s = zda_next(&ctx, b);
+        }
+        if (s < 0 || i >= argc) {
+            // There was a problem.
+            _disasm_err(&ctx);
+            return (-1);
+        }
+    NEXT_X_:
+        // s is 0, list the disassembly
+        // The statement is complete. Print it.
+        _disasm_list(&ctx);
+        addr++;
+    }
+    return (0);
+}
 static void _dasm_oc(cmddasm_ctx_s* ctx) {
     // Disassembler passes the 'next address'
     _dasm_addr = ctx->caddr;
@@ -836,6 +889,12 @@ static void _dasm_oc(cmddasm_ctx_s* ctx) {
 static int _exec_dasm(int argc, char** argv, const char* unparsed) {
     int retval = 0;
     argc--;argv++; // Move past command
+    // See if they just want to disassemble provided values
+    if (argc > 1 && strcmp("?", *argv) == 0) {
+        // Yes - use the dedicated exec
+        argc--;argv++; // Move past the "?"
+        return (_exec_dasm_cli(argc, argv));
+    }
     if (argc > 2) {
         // We take 0, 1, or 2 arguments.
         cmd_help_display(&cmds_dasm_entry, HELP_INVALID_USAGE);
@@ -1645,10 +1704,11 @@ const cmd_handler_entry_t cmds_disasm_entry = {
     _exec_dasm,
     3,
     "disasm",
-    "[loc [count]]  ;Disassemble",
+    "[loc [count]]|[? n1 n2...]  ;Disassemble",
     "Disassemble memory starting from 'loc' for 'count' statements. Dot (.) can be used\n\
   for the location to allow specifying count while continuing a disassembly.\n\
-  The default count is 16 statements."
+  The default count is 16 statements.\n\
+  The '?' form disassembles the byte values provided."
 };
 const cmd_handler_entry_t cmds_dump_entry = {
     _exec_dump,

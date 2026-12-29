@@ -20,5 +20,6 @@ target_link_libraries(app INTERFACE
   #shell_stub
   pico_stdlib
   rpm
+  z80asm
   z80dasm
 )
