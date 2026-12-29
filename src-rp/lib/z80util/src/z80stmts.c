@@ -1,6 +1,6 @@
 /**
  * @brief Z80 Disassembler - String/Message Builder
- * @file z80disstr.c
+ * @file z80stmts.c
  * 
  * Builds messages from Z80 mnemonics, conditions, and values.
  * 
@@ -9,8 +9,8 @@
  */
 
 // Cause the phrases to be defined...
-#define ZDA_PHRASE_DEF
-#include "z80disstr.h"
+#define Z80_STMTS_DEF
+#include "z80stmts.h"
 
 #include <stdint.h>
 #include <stdio.h>

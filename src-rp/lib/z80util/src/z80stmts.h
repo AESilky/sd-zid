@@ -1,32 +1,32 @@
 /**
- * @brief Z80 Disassembler - String/Message Builder
- * @file z80disstr.c
+ * @brief Z80 - String/Message Instructions/Registers/Statements
+ * @file z80stmts.h
  *
- * Builds messages from Z80 mnemonics, conditions, and values.
+ * Builds statements from Z80 mnemonics, conditions, and values.
  *
  * Copyright 2026 AESilky
  * SPDX-License-Identifier: MIT License
  */
 
-#ifndef Z80DISSTR_H_
-#define Z80DISSTR_H_
+#ifndef Z80STMTS_H_
+#define Z80STMTS_H_
 
 /*
- * To actually define the tokens, include this file with 'ZDA_PHRASE_DEF' defined.
+ * To actually define the tokens, include this file with 'Z80_STMTS_DEF' defined.
  *
- * Others include without 'ZDA_PHRASE_DEF' defined to allow access to the
- * tokenized messages.
+ * Others include without 'Z80_STMTS_DEF' defined to allow access to the
+ * tokenized statements.
  */
-#ifdef ZDA_PHRASE_DEF
+#ifdef Z80_STMTS_DEF
 #define GLOBL
 #define MSGV(X) ={X}
 #else
 #define GLOBL extern
 #define MSGV(X)
-#endif // ZDA_PHRASE_DEF
+#endif // Z80_STMTS_DEF
 #define CMSG const char
 
-// Phrases
+// Statements
 
 GLOBL CMSG zdp_ADC[]    MSGV("adc");
 GLOBL CMSG zdp_ADD[]    MSGV("add");
@@ -124,4 +124,4 @@ GLOBL CMSG zdp_IYp[]	MSGV("iy+");
  */
 extern void dstrparcat(char* dest, const char* src);
 
-#endif // Z80DISSTR_H_
+#endif // Z80STMTS_H_

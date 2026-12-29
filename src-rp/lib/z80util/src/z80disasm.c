@@ -8,7 +8,7 @@
  */
 
 #include "z80disasm.h"
-#include "z80disstr.h"
+#include "z80stmts.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -1173,6 +1173,9 @@ static void _d_ldregn_c(zda_ctx_t* ctx) {
     uint8_t r = _regn1(ctx->d[ctx->i_ndx]);
     int n = _catst(ctx->stmt, zdp_LD, ctx->uc);
     n += _catreg(ctx->stmt + n, r, ctx, ctx->uc);
+    if (ctx->xy && r == 6) {
+        argi++;
+    }
     char buf[ZDA_FMT_BYTE_BUF_LEN];
     _fmt_byte(buf, ctx->d[argi]);
     _catcs(ctx->stmt + n, buf, ctx->uc);
@@ -1180,7 +1183,9 @@ static void _d_ldregn_c(zda_ctx_t* ctx) {
 }
 /** @brief LD r,n */
 static void _d_ldregn(zda_ctx_t* ctx) {
-    _assure_argbytes(1, ctx, _d_ldregn_c);
+    uint8_t r = _regn1(ctx->d[ctx->i_ndx]);
+    uint8_t arg_bytes = (ctx->xy && r == 6) ? 2 : 1;
+    _assure_argbytes(arg_bytes, ctx, _d_ldregn_c);
 }
 
 /** @brief LD r,r */

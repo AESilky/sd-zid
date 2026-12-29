@@ -7,8 +7,15 @@ add_subdirectory(regex)
 add_subdirectory(sd_card)
 # Shell (Terminal and Command processor)
 add_subdirectory(shell/src)
-# Z80 Disassembler
-add_subdirectory(z80dasm)
+# Add the Assembler and Disassembler
+# Ensure sf-slre (provides target 'slre') is included if not already added
+if(NOT TARGET slre)
+    if(DEFINED ENV{SLRE_DIR})
+        set(SLRE_DIR "$ENV{SLRE_DIR}")
+    endif()
+    add_subdirectory("${SLRE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/slre")
+endif()
+add_subdirectory(z80util)
 
 # String (const char*) keyed Map (submodule)
 # Doesn't have a CMake build, so we implement it here
